@@ -952,40 +952,126 @@ img {
     font-size: 19px;
 }
 
-.collection-list {
+/* Collection cards: a preview strip, the name, and the New badge.
+   The old name-chip list was replaced rather than supplemented - a collection is
+   recognised by what is in it, and a list of names cannot show that. */
+.collection-grid {
     display: grid;
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
 }
 
-.collection-chip {
+.collection-card {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    gap: 8px;
     min-width: 0;
-    padding: 13px 12px;
+    padding: 8px;
     color: var(--ink);
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 11px;
     background: var(--panel);
     text-align: left;
-    font-size: .92em;
 }
 
-.collection-chip:hover,
-.collection-chip.selected {
+.collection-card:hover,
+.collection-card.selected {
     border-color: var(--accent);
     background: var(--accent-soft);
 }
 
-.collection-chip span {
-    color: var(--accent);
-    font-size: 17px;
+/* Two tiles side by side. A collection with one member leaves the second cell
+   empty instead of stretching one image across the row, so a single-video
+   collection still reads as "a preview" rather than a banner. */
+.collection-preview {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 7px;
+    background: #0000001f;
 }
 
-.collection-chip b {
+.collection-preview img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* Shown at whatever resolution the stored thumbnail already is. No downscaled
+       variant is generated and no srcset is declared - quality is preserved by
+       handing the browser the best URL that is already known to be reachable. */
+    object-fit: cover;
+}
+
+.collection-preview-empty {
+    display: block;
+    background: linear-gradient(135deg, #00000012, #0000002e);
+}
+
+.collection-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.collection-name {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    /* An auto-generated name can be long; capping it at two lines keeps every card
+       in a row the same height instead of the grid growing ragged. */
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: .88em;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.collection-stats {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    /* Reserved even with no badge, so adding or removing "New" does not shift the
+       count onto a different line. */
+    min-height: 18px;
+}
+
+.collection-stats b {
     margin-left: auto;
     color: var(--muted);
     font-size: 11px;
+}
+
+/* Matches the per-card .new-badge colours so a collection and a video read as the
+   same kind of signal. */
+.collection-new {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #0a1a10;
+    background: #62d391;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .2px;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.collection-new-dot {
+    width: .45em;
+    height: .45em;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.collection-empty {
+    color: var(--muted);
+    font-size: .9em;
 }
 
 .toast {

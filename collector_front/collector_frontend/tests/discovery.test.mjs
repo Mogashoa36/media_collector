@@ -16,19 +16,11 @@ import { sourceOptions, totalCount, faviconUrlFor, noteMissingFavicon } from '..
 import { isViewed, markViewed, markUnviewed, viewedAt, viewedIds } from '../src/components/video-vault/js/viewed.js';
 
 // A tiny in-memory `localStorage` so js/viewed.js can be exercised in the node
-// environment this project runs Vitest in. The popup relies on the real one
-// persisting across a reload; the module only ever goes through get/setItem, so
-// this stands in for it faithfully.
-class MemoryStorage {
-  constructor() { this.map = new Map(); }
-  getItem(key) { return this.map.has(key) ? this.map.get(key) : null; }
-  setItem(key, value) { this.map.set(key, String(value)); }
-  removeItem(key) { this.map.delete(key); }
-  clear() { this.map.clear(); }
-}
+// environment this project runs Vitest in. Shared with the other suites that need
+// one, so a change to the shim cannot fix one test file and break another.
+import { installMemoryStorage } from './helpers/memoryStorage.mjs';
 
-const storage = new MemoryStorage();
-globalThis.localStorage = storage;
+const storage = installMemoryStorage();
 
 const video = (overrides = {}) => ({
   id: 'v1',

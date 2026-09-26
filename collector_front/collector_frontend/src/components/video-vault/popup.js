@@ -3,7 +3,9 @@ import { detectPlatform, escapeHtml, fetchVideoMetadata, formatDuration, placeho
 import { filterVideos, suggestVideos } from './js/search.js';
 import { clearNewBadge, renderGallery } from './js/gallery.js';
 import { createSourceMenu } from './js/sources.js';
-import { isViewed, markViewed } from './js/viewed.js';
+import { isViewed, markViewed, viewedIds } from './js/viewed.js';
+import { buildCollectionCards, newCountForCollection } from './js/collections/summary.js';
+import { filterByDuration } from './js/filters/duration.js';
 import { showDetails, showPlayer, confirmDelete } from './js/modal.js';
 import { adaptersFor, platforms } from './js/platforms/index.js';
 import { buildSections } from './js/personalization/recommendationEngine.js';
@@ -44,6 +46,11 @@ function openVideo(video) {
   markViewed(video.id);
   // Drop the badge on this card right away rather than waiting for a re-render.
   clearNewBadge(gallery, video.id);
+  // A collection's New count is derived from the same view state, so it has to be
+  // recomputed here too - otherwise a collection would keep claiming an unread
+  // video the user has just watched. Runs only in the collections view, and only
+  // over the badges already on screen, so it costs no request and no re-render.
+  refreshCollectionBadges();
   showPlayer(video, $('#modal-root'), { download: doDownload });
 }
 
@@ -562,13 +569,145 @@ async function favoriteSelected() {
   await Promise.all([...selectedVideos].map(id => storage.updateVideo(id, { favorite: true })));
   exitSelectionMode(); await refresh(); toast('Videos added to Favorites');
 }
+/**
+ * The collections view: a card per collection with a preview and a New badge.
+ *
+ * <p>Kept as a card grid rather than the previous list of name chips because a
+ * collection is identified by what is in it. The name is a label; the two
+ * thumbnails next to it are what actually tells the viewer which folder they mean.
+ *
+ * <p>The summary fetch is separate from `getCollections()` on purpose. Counts and
+ * previews come from one aggregated request that the server answers with a single
+ * membership scan, and it is only issued when this view is opened - a normal
+ * gallery load pays nothing for it. If the backend is unreachable the view still
+ * renders, deriving both from the videos already in memory.
+ */
 async function renderCollections() {
-  const collections = await storage.getCollections();
-  gallery.innerHTML = `<div class="collections-panel"><div class="collection-heading"><div><span class="eyebrow">ORGANIZE YOUR LIBRARY</span><h2>Collections</h2></div><button class="add-collection" id="add-collection" title="Create collection">＋</button></div><div class="collection-list">${collections.map(name => `<button class="collection-chip ${state.collection === name ? 'selected' : ''}" data-collection="${name}"><span>▦</span>${name}<b>${state.videos.filter(video => video.collections?.includes(name)).length}</b></button>`).join('')}</div></div>`;
+  // `getCollectionSummary` is an enrichment, not a requirement. A 500 or a
+  // malformed body must not blank the whole view, so a rejection falls through to
+  // null and the cards are built from the local library alone.
+  const [collections, summaries] = await Promise.all([
+    storage.getCollections(),
+    storage.getCollectionSummary().catch(() => null),
+  ]);
+  // The summary endpoint reports every collection it knows about, including any
+  // created between the two calls; union the two so a card never flickers out.
+  // `name` is taken from the union and the summary contributes only the data
+  // columns, so the key can never be written twice.
+  const summaryByName = new Map((summaries || []).map((item) => [item.name, item]));
+  const names = [...new Set([...collections, ...summaryByName.keys()])];
+  const cards = buildCollectionCards(
+    names.map((name) => {
+      const { videoCount, previews } = summaryByName.get(name) || {};
+      return { name, videoCount, previews };
+    }),
+    state.videos,
+    viewedIds(),
+  );
+
+  gallery.innerHTML =
+    `<div class="collections-panel"><div class="collection-heading"><div><span class="eyebrow">ORGANIZE YOUR LIBRARY</span><h2>Collections</h2></div><button class="add-collection" id="add-collection" title="Create collection">＋</button></div>` +
+    `<div class="collection-grid">${cards.map(collectionCardHtml).join('') || '<p class="collection-empty">No collections yet. Save a few videos and groups will form from their titles.</p>'}</div></div>`;
+
+  // A hotlink-protected or since-deleted preview must fall back rather than leave a
+  // broken image. Each tile carries its next-best URL, so walk down before the
+  // placeholder - the same ladder the gallery cards use.
+  const placeholder = placeholderThumbnail();
+  gallery.querySelectorAll('.collection-preview img[data-preview]').forEach((image) => {
+    image.addEventListener('error', () => {
+      const next = image.dataset.alt;
+      if (next) {
+        delete image.dataset.alt;
+        image.src = next;
+        return;
+      }
+      if (image.src !== placeholder) image.src = placeholder;
+    });
+  });
+
   $('#add-collection').onclick = async () => { const name = window.prompt('Collection name'); if (name?.trim()) { await storage.createCollection(name.trim()); await renderCollections(); toast('Collection created'); } };
-  gallery.querySelectorAll('[data-collection]').forEach(button => button.onclick = () => { state.collection = state.collection === button.dataset.collection ? '' : button.dataset.collection; state.view = 'all'; document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.view === 'all')); render(); });
+  gallery.querySelectorAll('[data-collection]').forEach(card => card.onclick = () => { state.collection = state.collection === card.dataset.collection ? '' : card.dataset.collection; state.view = 'all'; document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.view === 'all')); render(); });
 }
-async function refresh() { vvLog('Refreshing video list'); state.videos = await storage.getVideos(); vvLog(`Videos loaded: ${state.videos.length}`); render(); }
+
+/**
+ * One collection card.
+ *
+ * <p>The New badge reads "New N" whenever there is more than one unread video and
+ * a bare "New" for exactly one, because the number stops being informative once
+ * it is on every card. The count is the number of members never opened, not the
+ * number saved recently.
+ *
+ * <p>Thumbnails are rendered at the size the browser was given, with no `srcset`
+ * and no downscaled variant, and carry intrinsic dimensions so the grid does not
+ * reflow as they arrive.
+ */
+function collectionCardHtml(card) {
+  const previews = card.previews.length
+    ? card.previews
+        .map((preview) =>
+          preview.src
+            ? `<img src="${escapeHtml(preview.src)}" alt="" loading="lazy" decoding="async" data-preview="1"` +
+              `${preview.fallback ? ` data-alt="${escapeHtml(preview.fallback)}"` : ''} width="320" height="180">`
+            : `<span class="collection-preview-empty" aria-hidden="true"></span>`)
+        .join('')
+    : `<span class="collection-preview-empty" aria-hidden="true"></span>`;
+
+  const badge = card.isNew
+    ? `<span class="collection-new" title="${card.newCount} video(s) in this collection have never been opened">` +
+      `<span class="collection-new-dot" aria-hidden="true"></span>New${card.newCount > 1 ? ` ${card.newCount}` : ''}</span>`
+    : '';
+
+  return (
+    `<button class="collection-card ${state.collection === card.name ? 'selected' : ''}" data-collection="${escapeHtml(card.name)}">` +
+    `<span class="collection-preview">${previews}</span>` +
+    `<span class="collection-meta"><span class="collection-name">${escapeHtml(card.name)}</span>` +
+    `<span class="collection-stats">${badge}<b>${card.videoCount}</b></span></span></button>`
+  );
+}
+
+/**
+ * Updates just the New badges in place after a video is opened.
+ *
+ * <p>Called from the single "user opened a video" path. The video list has not
+ * changed - only what counts as viewed - so recomputing the counts and rewriting
+ * the badge text is instant and costs no request. Once the last unread member of
+ * a collection has been watched, its badge disappears entirely.
+ */
+function refreshCollectionBadges() {
+  if (state.view !== 'collections') return;
+  gallery.querySelectorAll('.collection-card').forEach((card) => {
+    const name = card.dataset.collection;
+    const newCount = newCountForCollection(name, state.videos, viewedIds());
+    let badge = card.querySelector('.collection-new');
+    if (newCount > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'collection-new';
+        badge.innerHTML = '<span class="collection-new-dot" aria-hidden="true"></span>New';
+        card.querySelector('.collection-stats')?.prepend(badge);
+      }
+      badge.innerHTML = `<span class="collection-new-dot" aria-hidden="true"></span>New${newCount > 1 ? ` ${newCount}` : ''}`;
+      badge.title = `${newCount} video(s) in this collection have never been opened`;
+    } else {
+      badge?.remove();
+    }
+  });
+}
+
+/**
+ * Loads the library from the backend, applying the minimum-duration rule once.
+ *
+ * <p>The filter lives here rather than inside `filterVideos` or `render` on
+ * purpose. Applied here, every consumer sees the same set - the gallery, the
+ * browse sections, the autocomplete and the collection cards - so a collection can
+ * never advertise "New 2" and then open to show nothing. Applied in a view, the
+ * views would disagree with each other, and with the counts on the cards.
+ *
+ * <p>Filtering at load also means one pass over the records instead of one per
+ * render. Videos whose duration could not be measured are kept: see
+ * `js/filters/duration.js`.
+ */
+async function refresh() { vvLog('Refreshing video list'); const loaded = await storage.getVideos(); state.videos = filterByDuration(loaded); const hidden = loaded.length - state.videos.length; if (hidden) vvLog(`Hidden ${hidden} video(s) shorter than the minimum duration`); vvLog(`Videos loaded: ${state.videos.length}`); render(); }
 // ---------------------------------------------------------------------------
 // Videos found on the active page
 // ---------------------------------------------------------------------------

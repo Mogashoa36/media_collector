@@ -1,11 +1,13 @@
 package media.collector.video.service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import media.collector.collection.service.CollectionGroupingService;
 import media.collector.exception.DuplicateVideoException;
 import media.collector.exception.ResourceNotFoundException;
 import media.collector.video.dto.CreateVideoRequest;
@@ -54,8 +56,11 @@ public class VideoService {
 
     private final VideoRepository videos;
 
-    public VideoService(VideoRepository videos) {
+    private final CollectionGroupingService grouping;
+
+    public VideoService(VideoRepository videos, CollectionGroupingService grouping) {
         this.videos = videos;
+        this.grouping = grouping;
     }
 
     /** Newest first, every saved video. Prefer {@link #search} for large libraries. */
@@ -93,21 +98,46 @@ public class VideoService {
         // Bean Validation has already rejected a blank/oversized field with a
         // 400, so reaching this point means the payload is structurally sound.
         log.info("[SERVICE] Video URL validated");
+
+        String title = request.title().trim();
+        // Automatic grouping may only ADD a collection name. The collections on the
+        // request are the user's own filing: they are kept, in their original order,
+        // and are never renamed or dropped - a video may sit in both a manual
+        // folder and the group its title implies.
+        List<String> collections = new ArrayList<>(distinct(request.collections()));
+        grouping.detectCollectionFor(title).ifPresent(automatic -> {
+            if (!containsIgnoringCase(collections, automatic)) {
+                log.info("[SERVICE] Adding automatically detected collection");
+                collections.add(automatic);
+            }
+        });
+
         log.info("[SERVICE] Saving video");
         Video video = new Video(
                 UUID.randomUUID().toString(),
-                request.title().trim(),
+                title,
                 url,
                 request.thumbnail(),
                 request.platform().trim(),
                 Instant.now(),
                 false,
-                request.collections());
+                collections);
         databaseLog.info("[DATABASE] Saving Video entity");
         VideoResponse saved = VideoResponse.from(videos.save(video));
         databaseLog.info("[DATABASE] INSERT completed - ID: {}", saved.id());
         log.info("[SERVICE] Video saved - ID: {}", saved.id());
         return saved;
+    }
+
+    /**
+     * Case-insensitive membership test.
+     *
+     * <p>Grouping reuses an existing collection's spelling, so without this a user
+     * who had already filed the video under "funny cats" by hand would end up with
+     * both spellings on one record.
+     */
+    private static boolean containsIgnoringCase(List<String> values, String candidate) {
+        return values.stream().anyMatch(value -> value.equalsIgnoreCase(candidate));
     }
 
     /** Applies a partial update; {@code null} fields on the request are left untouched. */
@@ -231,7 +261,19 @@ public class VideoService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    /**
+     * Trims, drops blanks and de-duplicates a list of collection names.
+     *
+     * <p>Null-safe on purpose: {@code collections} is optional on the request, so a
+     * client that omits it entirely sends null. That used to reach
+     * {@link Video}'s constructor, which tolerates null; routing it through here
+     * first means this has to absorb it too, or a perfectly valid create with no
+     * collections would fail.
+     */
     private static List<String> distinct(List<String> values) {
+        if (values == null) {
+            return List.of();
+        }
         return values.stream()
                 .filter(Objects::nonNull)
                 .map(String::trim)

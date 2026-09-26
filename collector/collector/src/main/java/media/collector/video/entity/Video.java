@@ -64,7 +64,12 @@ public class Video {
     @CollectionTable(
             name = "video_collections",
             joinColumns = @JoinColumn(name = "video_id"),
-            indexes = @Index(name = "idx_video_collections_video_id", columnList = "video_id"))
+            // Indexed from both directions on purpose: grouping a collection's
+            // members (the collections view, and the previews query) reads
+            // collection_name, while deleting a video's memberships reads video_id.
+            indexes = {
+                @Index(name = "idx_video_collections_video_id", columnList = "video_id"),
+                @Index(name = "idx_video_collections_name", columnList = "collection_name")})
     @Column(name = "collection_name", length = 100)
     private List<String> collections = new ArrayList<>();
 

@@ -19,6 +19,7 @@ import {
   createCollection as remoteCreateCollection,
   createVideo,
   deleteCollection as remoteDeleteCollection,
+  fetchCollectionSummary,
   fetchCollections,
   fetchVideos,
   getPendingSaves,
@@ -77,6 +78,17 @@ export async function toggleFavorite(id) {
 
 export async function getCollections() {
   return fetchCollections();
+}
+
+/**
+ * Member counts and preview tiles for the collections view, or `null` when the
+ * backend could not be reached.
+ *
+ * <p>A `null` result is not a failure the caller has to handle specially: the
+ * view falls back to deriving both from the videos already loaded.
+ */
+export async function getCollectionSummary() {
+  return fetchCollectionSummary();
 }
 
 export async function createCollection(name) {

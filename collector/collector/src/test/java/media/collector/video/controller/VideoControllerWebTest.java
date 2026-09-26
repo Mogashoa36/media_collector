@@ -1,6 +1,7 @@
 package media.collector.video.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -295,6 +296,48 @@ class VideoControllerWebTest {
         // fetching membership per row instead would push this to eleven.
         assertThat(statements).as("collection membership must not be fetched per row")
                 .isBetween(1, 2);
+    }
+
+    /**
+     * Page counts for a fixed page size of 6.
+     *
+     * <p>Pinned because paging is the one place where an off-by-one is invisible in
+     * the UI: the gallery just shows one fewer row. 6 fills exactly one page, 7
+     * spills into a second, 12 fills two, and 13 needs a third.
+     */
+    @Test
+    void pageCountFollowsThePageSize() throws Exception {
+        assertEquals(1, totalPagesFor(6));
+        assertEquals(2, totalPagesFor(7));
+        assertEquals(2, totalPagesFor(12));
+        assertEquals(3, totalPagesFor(13));
+    }
+
+    /** Seeds {@code count} videos and returns the total page count reported for size 6. */
+    private int totalPagesFor(int count) throws Exception {
+        videos.deleteAll();
+        for (int i = 0; i < count; i++) {
+            create("Paged " + i, "https://example.com/paged/" + i, "YouTube");
+        }
+        String body = mockMvc.perform(get("/api/videos/search")
+                        .queryParam("size", "6")
+                        .queryParam("page", "0"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body).get("totalPages").asInt();
+    }
+
+    /**
+     * The page size clamp must hold on the search endpoint too, not just the list:
+     * a client asking for the whole table in one page is refused the same way.
+     */
+    @Test
+    void clampsAnOversizedPageSize() throws Exception {
+        create("Only one", "https://example.com/one", "YouTube");
+
+        mockMvc.perform(get("/api/videos/search").queryParam("size", "5000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.size").value(200));
     }
 
     /** Creates a video filed in the default "Java" collection, for tests that ignore membership. */

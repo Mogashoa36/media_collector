@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import media.collector.collection.service.CollectionGroupingService;
 import media.collector.exception.DuplicateVideoException;
 import media.collector.exception.ResourceNotFoundException;
 import media.collector.video.dto.CreateVideoRequest;
@@ -38,6 +39,17 @@ class VideoServiceTest {
 
     @Mock
     private VideoRepository videos;
+
+    /**
+     * Automatic grouping is a separate collaborator, mocked here so these tests
+     * keep asserting only what {@link VideoService} itself guarantees. Mockito
+     * answers {@code Optional}-returning methods with {@code Optional.empty()},
+     * which is the "these titles do not group" answer - the real matching rules are
+     * covered by {@code TitleGroupingTest} and
+     * {@code CollectionGroupingServiceTest}.
+     */
+    @Mock
+    private CollectionGroupingService grouping;
 
     @InjectMocks
     private VideoService service;
@@ -223,6 +235,49 @@ class VideoServiceTest {
 
         verify(videos).searchIds(any(), any(), any(), any(),
                 argThat(pageable -> pageable.getPageSize() == 200));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("automatic grouping is added to the request's collections, never instead of them")
+    void createKeepsManualCollectionsWhenGroupingAddsOne() {
+        when(videos.findFirstByUrl(any())).thenReturn(Optional.empty());
+        when(videos.save(any(Video.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(grouping.detectCollectionFor("Java Streams Advanced"))
+                .thenReturn(Optional.of("Java Streams"));
+
+        VideoResponse created = service.create(
+                new CreateVideoRequest("Java Streams Advanced", "https://example.com/a", null,
+                        "YouTube", List.of("Java", "Tutorials")));
+
+        // Manual filing first and unchanged; the detected group is appended.
+        assertEquals(List.of("Java", "Tutorials", "Java Streams"), created.collections());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("a collection the video already has is not added twice")
+    void createDoesNotDuplicateAnExistingCollectionWhateverItsCasing() {
+        when(videos.findFirstByUrl(any())).thenReturn(Optional.empty());
+        when(videos.save(any(Video.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(grouping.detectCollectionFor("Funny Cats Playing"))
+                .thenReturn(Optional.of("Funny Cats"));
+
+        VideoResponse created = service.create(
+                new CreateVideoRequest("Funny Cats Playing", "https://example.com/b", null,
+                        "YouTube", List.of("funny cats")));
+
+        assertEquals(List.of("funny cats"), created.collections());
+    }
+
+    @Test
+    void createLeavesCollectionsAloneWhenNothingGroups() {
+        when(videos.findFirstByUrl(any())).thenReturn(Optional.empty());
+        when(videos.save(any(Video.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        VideoResponse created = service.create(
+                new CreateVideoRequest("Solo Video", "https://example.com/c", null,
+                        "YouTube", List.of("Java")));
+
+        assertEquals(List.of("Java"), created.collections());
     }
 
     private Video video(boolean favorite) {

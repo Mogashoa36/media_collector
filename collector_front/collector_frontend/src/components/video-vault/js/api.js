@@ -199,6 +199,15 @@ export const api = {
   toggleFavorite: (id) => request(`/api/videos/${encodeURIComponent(id)}/favorite`, { method: 'PATCH' }),
   deleteVideo: (id) => request(`/api/videos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listCollections: () => request('/api/collections'),
+  /**
+   * Collections view payload: member counts and preview tiles.
+   *
+   * <p>Separate from {@link api.listCollections} rather than a flag on it: the two
+   * answer different questions, and the plain name list is what the "move to
+   * folder" picker needs. This one is only fetched when the collections view is
+   * actually opened, so a normal gallery load pays nothing for it.
+   */
+  listCollectionSummary: () => request('/api/collections/summary'),
   createCollection: (name) => request('/api/collections', { method: 'POST', body: { name } }),
   deleteCollection: (name) => request(`/api/collections/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 };

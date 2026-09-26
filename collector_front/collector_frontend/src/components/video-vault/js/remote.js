@@ -275,6 +275,25 @@ export async function createCollection(name) {
   return name;
 }
 
+/**
+ * Counts and preview tiles for every collection, or `null` when unreachable.
+ *
+ * <p>Returns `null` rather than throwing so the collections view can still render
+ * from the local library - `buildCollectionCards` falls back to computing member
+ * counts and previews from the videos already in memory. A summary is an
+ * enrichment, not a prerequisite.
+ */
+export async function fetchCollectionSummary() {
+  try {
+    const summaries = await api.listCollectionSummary();
+    return Array.isArray(summaries) ? summaries : [];
+  } catch (error) {
+    if (!isRetryable(error)) throw error;
+    vvWarn('Collection summary unreachable - building previews from the local library instead');
+    return null;
+  }
+}
+
 export async function deleteCollection(name) {
   await api.deleteCollection(name);
 }

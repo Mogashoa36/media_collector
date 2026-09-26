@@ -205,3 +205,20 @@ Results: backend 44/44 tests PASS (H2, BUILD SUCCESS); mvnw clean package BUILD 
 [13:32:00] [PORTS] VERIFIED - App starts and connects to native PostgreSQL; CORS preflight from http://localhost:8081 returns 200 with Access-Control-Allow-Origin, while an unlisted origin (9999) is correctly refused with 403 and no header.
 [13:33:00] [PORTS] VERIFIED - 'ng serve' (no --port flag) LISTENS on 8081 using angular.json, serves /video-vault/popup.html, and the served config.js reports API target http://localhost:8080.
 [13:34:00] [PORTS] BLOCKER FOUND - Port 8080 is already taken by the Windows service PEMHTTPD-x64 (the Apache bundled with the PostgreSQL installer, EnterpriseDB web interface). The backend cannot bind 8080 until that is stopped. The service was deliberately NOT stopped.
+[22:14:31] [MONITOR] DONE - Terminal 2 dashboard live: progress-monitor.ps1 + progress.ps1 + .videovault-progress.json
+[22:15:33] [GROUPING] RUNNING - Building two-word title matcher (backend, reuses Collection entity)
+[22:54:43] [GROUPING] DONE - TitleGrouping + CollectionGroupingService + GET /api/collections/summary; retro-fills the group starter; reuses hand-filed spellings
+[23:01:13] [B-TEST] DONE - 93/93 PASS, BUILD SUCCESS (was 44)
+[23:19:51] [F-TEST] RUNNING - Vitest 166/166 PASS (11 files, +9 new). Angular prod build running.
+[23:21:52] [F-TEST] DONE - Vitest 166/166 PASS (11 files). ng build prod PASS 188.14 kB raw / 51.21 kB transfer.
+[23:21:53] [PERF] VERIFIED - Existing LAZY+EntityGraph and idx_videos_saved_at confirmed; new summary query proven 2-3 stmts for 5 collections
+[23:21:54] [PAGE] VERIFIED - Existing id-first paging; added test: size 6 -> 6=1pg 7=2 12=2 13=3
+[23:21:55] [LINKS] VERIFIED - Existing queue unchanged; 9 new tests pin the lifecycle
+[23:21:56] [QUALITY] VERIFIED - No downscale/srcset; preview prefers maxres local candidate
+[23:22:22] [PAGE] VERIFIED - Existing id-first paging; new test: size 6 -> 6=1pg, 7=2, 12=2, 13=3
+[23:22:25] [LINKS] VERIFIED - Existing queue unchanged; 9 new tests pin the lifecycle
+[23:22:26] [QUALITY] VERIFIED - No downscale and no srcset; preview prefers the maxres local candidate
+[23:45:21] [PREVIEW] DONE - Two newest members, highest-quality local thumbnail candidate
+[23:45:55] [FILTER] DONE - 58 excluded / 59 included; applied once in refresh() so all views agree
+[23:46:39] [VERIFY] DONE - Diff additive (15 modified, 0 removed); no dup APIs, no N+1, quality intact
+[23:50:01] [DONE] COMPLETE - All 13 checklist items resolved. Backend 93/93 PASS. Frontend 166/166 PASS. ng build prod PASS.
