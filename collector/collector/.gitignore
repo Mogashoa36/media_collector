@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Build/verification output ###
+*.log
+*.pid

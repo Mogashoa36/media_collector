@@ -17,8 +17,39 @@ Open a video page in the active tab, open the VideoVault popup, and click **Save
 
 Saved items use the `videovault_videos` key and collections use `videovault_collections` in `chrome.storage.local`. Inspect them in popup DevTools under **Application > Storage > Extension storage**.
 
-## Connecting Spring Boot later
+## Backend
 
+Videos and collections are stored on the Spring Boot backend, not in the browser.
+`js/api.js` is the only module that makes HTTP calls; `js/remote.js` maps the
+server's records to the richer shape the UI uses; `js/storage.js` stays the
+facade the rest of the extension already calls.
+
+The server URL is configurable in one place:
+
+- default: `http://localhost:8080` (`DEFAULT_API_BASE_URL` in `js/config.js`)
+- override: Settings -> Media Collector server, saved to extension storage
+
+`chrome.storage.local` still holds the offline save queue and a cached snapshot
+used to render instantly, but it is no longer the database: records live in
+PostgreSQL, so clearing browser data or reinstalling the extension does not lose
+them. A save made while the backend is unreachable is queued and replayed
+automatically once it returns; the popup reports it as pending rather than
+claiming success.
+
+Saves are rejected as duplicates by the server (`409`), which compares the video
+URL. The popup offers to update the stored record instead of creating a second
+one.
+
+### Backend URL and CORS
+
+The backend must allow the extension origin:
+
+```bash
+CORS_ALLOWED_ORIGINS=http://localhost:4200,chrome-extension://*
+```
+
+No manifest change is needed: `host_permissions` is already `<all_urls>` for
+metadata extraction, which covers the API host.
 Keep `js/storage.js` as the UI-facing contract and replace its read/write implementations with `fetch()` calls to endpoints such as `GET /api/videos`, `POST /api/videos`, `PATCH /api/videos/{id}`, and `DELETE /api/videos/{id}`. Add the API origin to `host_permissions`, configure CORS in Spring Boot, and preserve the current video object shape so the gallery and modal modules remain unchanged. A sync/auth layer can reconcile local drafts with the server.
 
 ## Metadata extraction

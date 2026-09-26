@@ -124,10 +124,43 @@ async function saveVideoFromLink(url, title, tabMetadata = null) {
     await refresh(); closeModal(); toast('Video metadata updated'); return;
   }
   $('#save-progress').textContent = 'Saving video...';
-  const saved = await storage.saveVideo(candidate);
+  // saveVideo resolves with { video, queued }. `queued` means the backend was
+  // unreachable and the record is held locally until it returns, so the user is
+  // told the truth instead of being shown a success that is not persisted yet.
+  let saved;
+  let queued = false;
+  try {
+    ({ video: saved, queued } = await storage.saveVideo(candidate));
+  } catch (reason) {
+    // The findDuplicate check above is a convenience, not the guarantee: two
+    // saves can both pass it before either is committed. The server's 409 is
+    // the real guard, so recover here instead of showing a bare conflict.
+    if (reason?.kind === 'conflict' || reason?.kind === 'duplicate') {
+      $('#save-progress').textContent = 'Already saved on the server';
+      if (!window.confirm('This video is already saved on the server. Update it instead?')) {
+        throw new Error('Already saved.');
+      }
+      const existing = await storage.findDuplicate(candidate);
+      if (existing?.id) {
+        saved = await storage.updateVideo(existing.id, { ...candidate, id: existing.id });
+        await refresh();
+        closeModal();
+        showApiStatus('updated');
+        toast('Video metadata updated');
+        return;
+      }
+    }
+    throw reason;
+  }
   track('saved', saved);
   await refresh();
   closeModal();
+  if (queued) {
+    showApiStatus('offline — saved locally', false);
+    toast('Backend unreachable — saved locally, will sync when it returns');
+    return;
+  }
+  showApiStatus('saved');
   const size = saved.thumbnail.width && saved.thumbnail.height ? `${saved.thumbnail.width} × ${saved.thumbnail.height}` : 'unavailable';
   const length = saved.video.duration ? formatDuration(saved.video.duration) : 'unavailable';
   toast(`Video saved: ${saved.title} | Thumbnail: ${size} | Platform: ${saved.platform} | Duration: ${length}`);
@@ -156,7 +189,21 @@ async function showSaveLinkForm(tabMetadata = null) {
     event.preventDefault();
     const error = $('#save-link-error');
     error.textContent = '';
-    try { await saveVideoFromLink(urlInput.value, $('#video-title').value, tabMetadata); } catch (reason) { error.textContent = reason.message; }
+    try {
+      await saveVideoFromLink(urlInput.value, $('#video-title').value, tabMetadata);
+    } catch (reason) {
+      // The form stays open so the user can correct a rejected save. ApiError
+      // messages are already written to be safe to display, and the status
+      // badge reflects the failure for anything that happens off this form.
+      error.textContent = reason?.message || 'Could not save this video.';
+      if (reason?.kind === 'network' || reason?.kind === 'timeout') {
+        showApiStatus('unreachable', false);
+      } else if (reason?.kind === 'conflict' || reason?.kind === 'duplicate') {
+        showApiStatus('duplicate', false);
+      } else {
+        showApiStatus('rejected', false);
+      }
+    }
   };
 }
 function render() {
@@ -256,7 +303,37 @@ async function discoverActiveTab() {
   renderBrowse();
   toast('Active page discovered');
 }
-function renderSettings() { const preferences = getPreferences(); gallery.innerHTML = `<section class="settings-panel"><span class="eyebrow">PREFERENCES</span><h2>Personalization</h2>${[['enabled', 'Personalize recommendations'], ['recommendationsEnabled', 'Enable recommendations'], ['trendingEnabled', 'Enable trending content'], ['trackSaved', 'Track saved videos'], ['trackFavorites', 'Track favorites'], ['trackViewing', 'Track viewing interactions']].map(([key, label]) => `<label><input type="checkbox" data-pref="${key}" ${preferences[key] !== false ? 'checked' : ''}>${label}</label>`).join('')}<h3>Platform preferences</h3>${platforms.map(platform => `<label><input type="checkbox" data-platform-pref="${platform}" ${(preferences.platforms || {})[platform] !== false ? 'checked' : ''}>${platform}</label>`).join('')}<button id="clear-personalization" class="danger-button" type="button">Clear Recommendation History</button><button id="reset-personalization" class="danger-button" type="button">Reset Personalization</button></section>`; gallery.querySelectorAll('[data-pref]').forEach(input => input.onchange = () => setPreferences({ [input.dataset.pref]: input.checked })); gallery.querySelectorAll('[data-platform-pref]').forEach(input => input.onchange = () => setPreferences({ platforms: { ...(getPreferences().platforms || {}), [input.dataset.platformPref]: input.checked } })); $('#clear-personalization').onclick = () => { if (window.confirm('Clear recommendation history?')) { clearPersonalization(); toast('Recommendation history cleared'); } }; $('#reset-personalization').onclick = async () => { if (window.confirm('Reset all personalization?')) { await resetPersonalization(); renderSettings(); toast('Personalization reset'); } }; }
+function wireApiSettings() {
+  const input = document.querySelector('#api-base-url');
+  const result = document.querySelector('#api-result');
+  const button = document.querySelector('#api-save');
+  if (!input || !button || !result) return;
+  storage.getApiBaseUrl().then(url => { input.value = url; }).catch(() => {});
+  button.onclick = async () => {
+    const value = input.value.trim();
+    if (!value) { result.textContent = 'Enter a server URL.'; result.className = 'settings-result error'; return; }
+    await storage.setApiBaseUrl(value);
+    result.textContent = 'Testing...';
+    result.className = 'settings-result';
+    const health = await storage.checkHealth();
+    if (health.ok) {
+      result.textContent = 'Connected.';
+      result.className = 'settings-result ok';
+      const pending = await storage.getPendingSaves();
+      if (pending.length) {
+        const flushed = await storage.flushPending();
+        result.textContent = `Connected — synced ${flushed.flushed} pending save(s).`;
+      }
+      await refresh();
+      showApiStatus('connected');
+    } else {
+      result.textContent = health.error;
+      result.className = 'settings-result error';
+      showApiStatus('unreachable', false);
+    }
+  };
+}
+async function renderSettings() { const preferences = getPreferences(); gallery.innerHTML = `<section class="settings-panel"><span class="eyebrow">BACKEND</span><h2>Media Collector server</h2><p class="settings-hint">Videos and collections live on your Media Collector server, not in this browser profile.</p><label for="api-base-url">Server URL</label><input id="api-base-url" type="url" placeholder="http://localhost:8080"><div class="settings-actions"><button id="api-save" class="primary-button" type="button">Save and test</button><span id="api-result" class="settings-result" role="status"></span></div><hr><span class="eyebrow">PREFERENCES</span><h2>Personalization</h2>${[['enabled', 'Personalize recommendations'], ['recommendationsEnabled', 'Enable recommendations'], ['trendingEnabled', 'Enable trending content'], ['trackSaved', 'Track saved videos'], ['trackFavorites', 'Track favorites'], ['trackViewing', 'Track viewing interactions']].map(([key, label]) => `<label><input type="checkbox" data-pref="${key}" ${preferences[key] !== false ? 'checked' : ''}>${label}</label>`).join('')}<h3>Platform preferences</h3>${platforms.map(platform => `<label><input type="checkbox" data-platform-pref="${platform}" ${(preferences.platforms || {})[platform] !== false ? 'checked' : ''}>${platform}</label>`).join('')}<button id="clear-personalization" class="danger-button" type="button">Clear Recommendation History</button><button id="reset-personalization" class="danger-button" type="button">Reset Personalization</button></section>`; gallery.querySelectorAll('[data-pref]').forEach(input => input.onchange = () => setPreferences({ [input.dataset.pref]: input.checked })); gallery.querySelectorAll('[data-platform-pref]').forEach(input => input.onchange = () => setPreferences({ platforms: { ...(getPreferences().platforms || {}), [input.dataset.platformPref]: input.checked } })); $('#clear-personalization').onclick = () => { if (window.confirm('Clear recommendation history?')) { clearPersonalization(); toast('Recommendation history cleared'); } }; $('#reset-personalization').onclick = async () => { if (window.confirm('Reset all personalization?')) { await resetPersonalization(); renderSettings(); toast('Personalization reset'); } }; wireApiSettings(); }
 function renderSources() {
   const counts = new Map();
   state.videos.forEach(video => { const source = sourceFor(video.url); counts.set(source, (counts.get(source) || 0) + 1); });

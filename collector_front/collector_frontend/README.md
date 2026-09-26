@@ -1,59 +1,66 @@
 # CollectorFrontend
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.23.
+Angular 21 application that hosts the VideoVault browser extension UI.
+
+> **No API integration.** This app does not call the Spring Boot backend. Video
+> Vault persists to `chrome.storage.local` (falling back to `localStorage`
+> outside Chrome). See `src/components/video-vault/README.md`.
+
+## What this app actually is
+
+The Angular side is a thin standalone shell: `App` renders a `RouterOutlet`, and
+`app.routes.ts` redirects every path to a single `VideoVaultPage`. All the real UI
+logic is framework-free ES modules under `src/components/video-vault/js/`
+(modal, gallery, storage, metadata extraction, downloads, personalization),
+tested directly with Vitest.
+
+There is no `core/`, `features/` or `shared/` tree and no NgModules. The app
+uses Angular 21's standalone-component model, where a component's `imports:`
+replaces module wiring.
 
 ## Development server
 
-To start a local development server, run:
-
 ```bash
+npm install
 ng serve
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
+Then open `http://localhost:4200/`. The app reloads on file changes.
 
 ## Building
-
-To build the project run:
 
 ```bash
 ng build
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+Artifacts go to `dist/`. Production output is budgeted at 500 kB initial and
+1 MB maximum; the current build is roughly 188 kB raw / 51 kB transfer.
 
-## Running unit tests
+## Testing
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
+Unit tests run on [Vitest](https://vitest.dev/):
 
 ```bash
-ng e2e
+ng test          # or: npx vitest run
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+Tests live in `tests/*.test.mjs` and import the extension modules directly, so no
+DOM is required. `vitest.config.mjs` includes only `tests/**/*.test.mjs`, which
+means `src/app/app.spec.ts` is not executed by this project.
 
-## Additional Resources
+## Code scaffolding
 
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+```bash
+ng generate component component-name
+ng generate --help
+```
+
+## End-to-end testing
+
+Angular CLI ships no e2e runner by default. The extension's real user flows need
+a browser: load `src/components/video-vault` as an unpacked extension and drive
+it from a video page.
+
+## Additional resources
+
+- [Angular CLI overview and command reference](https://angular.dev/tools/cli)

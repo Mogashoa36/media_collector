@@ -35,15 +35,26 @@ function collectCandidates(document, pageUrl, extra = []) {
   return candidates;
 }
 
-async function loadImage(url, timeout = 3000) {
-  return await new Promise(resolve => {
+// Resolves the image's intrinsic size, or null if it fails to load in time.
+// The timer is always cleared so a failed probe does not keep a pending handle
+// alive for the rest of the page's life.
+function loadImage(url, timeout = 3000) {
+  return new Promise((resolve) => {
     const image = new Image();
     let done = false;
-    const finish = result => { if (done) return; done = true; image.onload = null; image.onerror = null; resolve(result); };
+    let timer = null;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
+      resolve(result);
+    };
     image.onload = () => finish({ width: image.naturalWidth || image.width || null, height: image.naturalHeight || image.height || null });
     image.onerror = () => finish(null);
-    setTimeout(() => finish(null), timeout);
-    try { image.decoding = 'async'; } catch { }
+    timer = setTimeout(() => finish(null), timeout);
+    try { image.decoding = 'async'; } catch { /* older browsers */ }
     image.src = url;
   });
 }

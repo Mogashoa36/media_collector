@@ -25,10 +25,18 @@ export function saveFromPageUrl(url) {
   return `https://en.savefrom.net/?url=${encodeURIComponent(url || '')}`;
 }
 
+// Aborts the request when the deadline passes and always clears the timer.
+// The previous implementation raced a guard promise against the request, which
+// left the underlying fetch running (and a pending timer alive) after the caller
+// had already given up. Errors still propagate to the caller's `catch`.
 async function fetchWithTimeout(url, ms = 3000, fetchFn = fetch) {
-  const attempt = fetchFn(url, { credentials: 'omit' });
-  const guard = new Promise((resolve) => setTimeout(() => resolve(null), ms));
-  return Promise.race([attempt, guard]);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetchFn(url, { credentials: 'omit', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function parseDuration(value) {

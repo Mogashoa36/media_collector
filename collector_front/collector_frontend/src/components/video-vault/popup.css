@@ -1132,6 +1132,51 @@ body.light-theme {
     }
 }
 
+/* Backend connection block in Settings. */
+.settings-hint {
+    margin: 0 0 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted, #8a8a8a);
+}
+
+#api-base-url {
+    width: 100%;
+    margin-bottom: 10px;
+    padding: 9px 11px;
+    border: 1px solid var(--line, #2e2e2e);
+    border-radius: 8px;
+    background: #141414;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+}
+
+.settings-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.settings-result {
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.settings-result.ok {
+    color: #62d391;
+}
+
+.settings-result.error {
+    color: #ff9a91;
+}
+
+.settings-panel hr {
+    margin: 18px 0;
+    border: 0;
+    border-top: 1px solid var(--line, #2e2e2e);
+}
 .api-status {
     position: fixed;
     z-index: 15;

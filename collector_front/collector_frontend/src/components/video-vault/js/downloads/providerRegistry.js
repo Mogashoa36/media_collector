@@ -73,8 +73,3 @@ export function createDefaultRegistry(overrides = {}) {
   return registry;
 }
 
-let singleton = null;
-export function defaultRegistry() {
-  if (!singleton) singleton = createDefaultRegistry();
-  return singleton;
-}

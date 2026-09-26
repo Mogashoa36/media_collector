@@ -25,8 +25,27 @@ function creatorKey(video = {}) {
   return String(c.username || c.name || '').trim().toLowerCase();
 }
 
+// Tokenization is the most expensive part of scoring: five regex passes over
+// title + description. buildSections scores the same library four or more times
+// (forYou, recommended, similar, fromFavorites, …), so without a cache every
+// video pays that cost once per pass. A WeakMap keyed on the video object gives
+// one tokenization per record for the lifetime of the page, and entries are
+// collected automatically when a video leaves the library.
+//
+// The cache is deliberately keyed by object identity rather than by id: records
+// are treated as immutable snapshots, and identity avoids holding any library
+// data alive beyond the records themselves.
+const tokenCache = new WeakMap();
+
 function candidateTokens(video = {}) {
-  return new Set(tokenize(`${video.title || ''} ${video.description || ''}`));
+  if (!video || typeof video !== 'object') {
+    return new Set(tokenize(`${video?.title || ''} ${video?.description || ''}`));
+  }
+  const cached = tokenCache.get(video);
+  if (cached) return cached;
+  const tokens = new Set(tokenize(`${video.title || ''} ${video.description || ''}`));
+  tokenCache.set(video, tokens);
+  return tokens;
 }
 
 function overlap(a, b) {

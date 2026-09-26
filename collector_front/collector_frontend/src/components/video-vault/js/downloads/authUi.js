@@ -59,4 +59,3 @@ export function unavailableHtml({ message = '' } = {}) {
     + `<span>${escapeHtml(message || 'No provider can download this video. You can still open the original page.')}</span></div>`;
 }
 
-function escapeHtml(value = '') { return value.replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char])); }

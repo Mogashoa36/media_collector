@@ -39,8 +39,15 @@ function directVideoUrl(document, contentUrl = '') {
   return '';
 }
 
-export async function extractMetadata(url, pageUrl = url) {
-  const response = await fetch(url, { credentials: 'omit', headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' } });
+/**
+ * Fetches and parses a page for video metadata.
+ *
+ * `options.timeoutMs` bounds the network read: a host that accepts the
+ * connection and then stalls would otherwise leave the caller waiting forever.
+ */
+export async function extractMetadata(url, pageUrl = url, options = {}) {
+  const { timeoutMs = 10000 } = options;
+  const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' } });
   if (!response.ok) return { status: response.status, requiresLogin: response.status === 401 || response.status === 403, unavailable: true };
   const html = await response.text();
   const document = new DOMParser().parseFromString(html, 'text/html');

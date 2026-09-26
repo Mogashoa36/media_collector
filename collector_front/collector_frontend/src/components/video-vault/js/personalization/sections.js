@@ -56,10 +56,24 @@ export function buildSections(input = {}) {
   const seenSet = new Set(videos.map((v) => v.id));
   const pool = (candidates.length ? candidates : videos).filter((v) => v && !dismissedSet.has(v.id));
   const ctx = { profile, weights, favoriteSet, seenSet, positiveSet, dismissedSet, ...seedContext(seedVideo ? [seedVideo] : videos.slice(0, 8)) };
-  const rank = (list, exclude) => list
-    .filter((v) => !dismissedSet.has(v.id) && !(exclude && exclude.has(keyOf(v))))
-    .map((v) => ({ video: v, ...scorer(v, ctx) }))
-    .sort((a, b) => b.total - a.total);
+  // Ranking the same pool with the same context twice is wasted work, and each
+  // pass re-tokenizes every candidate. `fromCollections` ranks the whole pool with
+  // exactly the context `forYou`/`recommended` already used, so that ranking is
+  // computed once and reused. Keyed on the list's contents, so it can never serve
+  // a stale result for a different pool.
+  const rankedCache = new Map();
+  const rankOnce = (list) => {
+    const cacheKey = `${list.length}:${list.map(keyOf).join('|')}`;
+    const cached = rankedCache.get(cacheKey);
+    if (cached) return cached;
+    const result = list
+      .filter((v) => !dismissedSet.has(v.id))
+      .map((v) => ({ video: v, ...scorer(v, ctx) }))
+      .sort((a, b) => b.total - a.total);
+    rankedCache.set(cacheKey, result);
+    return result;
+  };
+  const rank = (list) => rankOnce(list);
   const used = new Set();
   const lim = (key, fallback) => limits[key] ?? (SECTION_DEFS.find((d) => d.key === key) || {}).limit ?? fallback;
   const take = (ranked, n) => {

@@ -131,3 +131,45 @@ describe('recommendation sections', () => {
     assert.ok(all.includes('b'));
   });
 });
+
+// buildSections memoises rankings so the library is not re-scored for every
+// section. These tests pin the memoisation as behaviour-preserving: a warm cache
+// (second call) must be indistinguishable from a cold one, and repeated calls
+// over an unchanged library must be stable.
+describe('ranking memoisation', () => {
+  const ids = (r) =>
+    Object.fromEntries(
+      Object.entries(r.sections)
+        .filter(([, s]) => s.items.length)
+        .map(([k, s]) => [k, s.items.map((i) => i.video.id)])
+    );
+
+  it('produces identical sections on a warm cache', () => {
+    const videos = lib();
+    const cold = buildSections({ videos });
+    const warm = buildSections({ videos });
+    assert.deepEqual(ids(warm), ids(cold));
+  });
+
+  it('does not leak ranking between different libraries', () => {
+    // Same length and overlapping ids: only a content-keyed cache can tell these
+    // apart, and a stale hit would surface videos from the other library.
+    const first = buildSections({ videos: lib() });
+    const second = buildSections({ videos: lib().filter((x) => x.id !== 'a' && x.id !== 'h') });
+    const allowed = new Set(['b', 'c', 'd', 'e', 'f', 'g']);
+    for (const [key, sectionIds] of Object.entries(ids(second))) {
+      for (const id of sectionIds) {
+        assert.ok(allowed.has(id), `section ${key} leaked ${id} from the previous library`);
+      }
+    }
+    assert.ok(Object.keys(ids(first)).length > 0);
+  });
+
+  it('is stable across repeated identical calls', () => {
+    const videos = lib();
+    const first = ids(buildSections({ videos }));
+    for (let i = 0; i < 5; i++) {
+      assert.deepEqual(ids(buildSections({ videos })), first);
+    }
+  });
+});
