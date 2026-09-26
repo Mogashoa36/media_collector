@@ -10,19 +10,25 @@ named collections, with paginated search.
 ## Requirements
 
 - Java 17+
-- PostgreSQL (or Docker, see below)
+- PostgreSQL, installed natively on Windows (no Docker)
 - Maven wrapper included (`mvnw`)
 
 ## Local setup
 
-Start PostgreSQL:
+This project connects to a PostgreSQL server running directly on Windows. It
+does not use Docker.
+
+Start PostgreSQL so it is accepting connections on `localhost:5432`, then create
+the database once (skip if it already exists):
 
 ```bash
-docker compose up -d postgres
+psql -U postgres -c "CREATE DATABASE media_collector;"
 ```
 
-Defaults: URL `jdbc:postgresql://localhost:5432/media_collector`, user
-`postgres`, password `postgres`, port `8080`.
+The application defaults to: URL `jdbc:postgresql://localhost:5432/media_collector`,
+user `postgres`, password `password`, API port `8080`. Override the database
+settings with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` — see
+[Configuration](#configuration).
 
 Run the API:
 
@@ -43,12 +49,13 @@ All settings have working defaults; override with environment variables:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/media_collector` | JDBC URL |
-| `DB_USERNAME` / `DB_PASSWORD` | `postgres` | Database credentials |
+| `DB_USERNAME` | `postgres` | Database user |
+| `DB_PASSWORD` | `password` | Database password (local dev default) |
 | `DB_POOL_SIZE` | `10` | Hikari max pool size |
 | `DB_POOL_MIN_IDLE` | `2` | Hikari min idle |
 | `DDL_AUTO` | `update` | Hibernate schema strategy |
 | `PORT` | `8080` | HTTP port |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:4200` | Comma-separated allow-list, or `*` |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:8081` | Comma-separated allow-list, or `*` |
 | `LOG_LEVEL` | `INFO` | Root and app log level |
 | `HIBERNATE_SQL_LOG` | `OFF` | Set to a level to print SQL |
 | `HIBERNATE_FORMAT_SQL` | `false` | Pretty-print SQL |
@@ -198,7 +205,7 @@ be trusted when a profile is offline or stale. To resolve a duplicate, call
 ## CORS
 
 `CORS_ALLOWED_ORIGINS` is a comma-separated allow-list, default
-`http://localhost:4200`. Set it to `*` only on a trusted network — that allows
+`http://localhost:8081`. Set it to `*` only on a trusted network — that allows
 any origin to read the library.
 
 The allow-list is applied with `allowedOriginPatterns` rather than
@@ -208,7 +215,7 @@ browser store at install time. Listing exact origins would mean a config change
 on every reinstall or store update, so the scheme is pinned in config instead:
 
 ```bash
-CORS_ALLOWED_ORIGINS=http://localhost:4200,chrome-extension://*
+CORS_ALLOWED_ORIGINS=http://localhost:8081,chrome-extension://*
 ```
 
 There is no `Access-Control-Allow-Credentials`, and the API sets
@@ -243,8 +250,12 @@ PostgreSQL need not be running. Covers entity, service, and full HTTP layers
 
 **Port already in use** — set `PORT`, or stop the other process.
 
-**Database connection refused** — `docker compose up -d postgres`, then confirm
-`DB_URL` matches the published port.
+**Database connection refused** — confirm the PostgreSQL service is running and
+listening on port 5432, then check `DB_URL` points at the right host and port.
+
+**Password authentication failed** — the `postgres` user needs the password this
+project expects. Either set `DB_PASSWORD` to the real one, or update the
+user's password locally (`ALTER USER postgres WITH PASSWORD 'password';`).
 
 **H2-vs-PostgreSQL differences in tests** — the test profile is H2 in
 PostgreSQL mode, not real PostgreSQL. DDL and simple SQL behave the same, but

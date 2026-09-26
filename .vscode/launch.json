@@ -1,6 +1,7 @@
 {
     "version": "0.2.0",
     "configurations": [
+        
 
         {
             "name": "Ollama Server",
@@ -21,7 +22,8 @@
             "type": "java",
             "request": "launch",
             "mainClass": "media.collector.CollectorApplication",
-            "projectName": "collector"
+            "projectName": "collector",
+            "cwd": "${workspaceFolder}/collector/collector"
         },
         {
             "name": "Current Java File",

@@ -45,7 +45,7 @@ one.
 The backend must allow the extension origin:
 
 ```bash
-CORS_ALLOWED_ORIGINS=http://localhost:4200,chrome-extension://*
+CORS_ALLOWED_ORIGINS=http://localhost:8081,chrome-extension://*
 ```
 
 No manifest change is needed: `host_permissions` is already `<all_urls>` for

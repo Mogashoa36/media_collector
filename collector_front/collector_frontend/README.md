@@ -25,7 +25,7 @@ npm install
 ng serve
 ```
 
-Then open `http://localhost:4200/`. The app reloads on file changes.
+Then open `http://localhost:8081/`. The app reloads on file changes.
 
 ## Building
 

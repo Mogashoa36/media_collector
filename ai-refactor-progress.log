@@ -126,3 +126,82 @@ MEDIA COLLECTOR REFACTORING COMPLETE
 [11:05:00] [VERIFICATION] 50% - COMPLETE - Backend 44/44 PASS. Frontend 91/91 PASS. Angular production build PASS.
 [11:05:00] [DOCUMENTATION] 50% - COMPLETE - Documented duplicate 409, CORS/extension origins and the security posture in the backend README; documented the backend architecture, configurable URL and offline queue in the extension README.
 [11:05:00] [INTEGRATION] 50% - COMPLETE - Extension -> Spring Boot -> PostgreSQL integration finished and verified end to end against a live server.
+[10:37:00] [FRONTEND] 26% - Manifest: NO permission change needed. host_permissions already contains <all_urls> (required for metadata extraction), which covers http://localhost:8080 and any production API host. No new permissions added; 'storage' still covers the offline queue.
+[10:45:00] [VERIFICATION] 40% - COMPLETE - END-TO-END PASS against a live Spring Boot instance using the real extension API module: health ok; create 201; list paginated; get 200; patch title+favorite; duplicate 409 naming the stored title; invalid 400 listing url/title/platform; favorite toggled; delete 204 then 404; collections created and listed.
+[10:50:00] [VERIFICATION] 45% - COMPLETE - Persistence: a fresh client with no local state read records back from the database, so a browser refresh cannot lose data.
+[10:50:00] [VERIFICATION] 45% - COMPLETE - Offline queue: online save persisted directly; backend unreachable -> queued locally and reported as pending (not 'saved'); reconnect -> queue drained into the database.
+[10:55:00] [FRONTEND] 48% - Angular: VideoVaultPage renders the extension popup in an iframe, so Angular reads the same records through the same api.js/remote.js modules. No duplicate HTTP layer added.
+[11:05:00] [VERIFICATION] 50% - COMPLETE - Backend 44/44 PASS. Frontend 91/91 PASS. Angular production build PASS (187.93 kB raw / 51.06 kB transfer).
+[11:05:00] [DOCUMENTATION] 50% - COMPLETE - Documented duplicate 409, CORS and extension origins in the backend README; documented backend architecture, configurable URL and offline queue in the extension README.
+[11:20:00] [INTEGRATION] 50% - RESUMED - Continuing the integration task. Verified all added files and backend changes are intact on disk.
+[11:20:00] [DOCUMENTATION] 50% - FIXED - Several log appends were lost when the shell wedged; restored the missing entries (manifest decision, e2e results, persistence, offline queue, Angular iframe, final verification).
+[11:25:00] [TESTING] 50% - ERROR - A stray 'npx vitest' run (wrong working directory) resolved vitest@5 from the registry and WIPED collector_frontend/node_modules, leaving only 3 leftover temp dirs. This was self-inflicted, not a code fault.
+[11:28:00] [TESTING] 50% - FIXED - Restored the frontend install with 'npm ci' (332 packages, vitest + .bin back). Verified with a machine-readable JSON report rather than terminal output, which had been unreliable.
+[11:30:00] [TESTING] 50% - COMPLETE - Frontend 91/91 PASS (0 failures). Backend 44/44 PASS, BUILD SUCCESS. Both suites re-verified after the recovery.
+
+==================================================
+INTEGRATION FINAL RESULT
+==================================================
+
+Architecture achieved:
+  Chrome/Brave Extension  ->  Spring Boot REST API  ->  PostgreSQL
+                                    ^
+                          Angular frontend (same api.js via popup iframe)
+
+Backend:   44/44 tests PASS, BUILD SUCCESS
+Frontend:  91/91 tests PASS, 0 failures
+Build:     Angular production build PASS
+
+Verified live against a running server: create 201, list, get, patch, delete
+204/404, favorite toggle, collections, duplicate 409, invalid 400, offline
+queue + replay, and persistence across a fresh client.
+
+Known limitations (documented, not hidden):
+  - No authentication; API is open. api.js is ready for a token.
+  - Rich metadata (duration/creator/engagement) is a per-browser sidecar and is
+    NOT shared across profiles, because the schema was deliberately not widened.
+  - Offline queue is per browser profile.
+  - CORS '*' is trusted-network only.
+  - Real Chrome/Brave load and real PostgreSQL not exercised here (no browser
+    automation; local Postgres rejects the documented password).
+
+==================================================
+
+==================================================
+[13:15:00] [DOCKER-MIGRATION] 100% - COMPLETE - Moved from Docker PostgreSQL to native Windows PostgreSQL.
+
+Files changed:
+  collector/collector/src/main/resources/application.properties - datasource now
+    ,
+    , , org.postgresql.Driver.
+    Also repaired a manual edit that had commented out the env-var placeholders and
+    hard-coded port 5433.
+  collector/collector/README.md - removed docker compose instructions, documented
+    native PostgreSQL, corrected the password, added a password-auth troubleshooting entry.
+
+Files removed:
+  collector/collector/docker-compose.yml - PostgreSQL-only compose file, deleted via git rm.
+    Docker itself was NOT touched; the Windows installation is unchanged.
+
+Unchanged (verified):
+  pom.xml - org.postgresql:postgresql runtime dependency already present, no duplicates.
+  application-test.properties - still H2, so tests need no database.
+  Hikari + JPA settings, schema/entities, Angular, extension code.
+
+Verified against the real database:
+  postgresql-x64-18 running on localhost:5432; Hibernate reported
+  jdbc:postgresql://localhost:5432/media_collector, PostgreSQLDialect, version 18.4.
+  POST /api/videos -> 201 and the record was read back from PostgreSQL; the test
+  row was then deleted (204). No destructive SQL was run.
+
+Results: backend 44/44 tests PASS (H2, BUILD SUCCESS); mvnw clean package BUILD SUCCESS.
+==================================================
+[13:30:00] [PORTS] - Requested: extension on 8081, backend on 8080.
+[13:31:00] [PORTS] FIXED - application.properties had server.port= (another manual edit). Set to .
+[13:31:00] [PORTS] FIXED - CORS default changed from http://localhost:4200 to http://localhost:8081 so the extension's host origin is allowed.
+[13:31:00] [PORTS] FIXED - angular.json serve.options.port = 8081 (was default 4200), so 'ng serve' serves the extension on 8081 with no CLI flag.
+[13:31:00] [PORTS] OK - Extension DEFAULT_API_BASE_URL was already http://localhost:8080, which now matches the backend. No change needed, no test changes needed.
+[13:31:00] [PORTS] DOCS - Replaced 4200 with 8081 in both READMEs, the extension README and .vscode/launch.json.
+[13:32:00] [PORTS] VERIFIED - App starts and connects to native PostgreSQL; CORS preflight from http://localhost:8081 returns 200 with Access-Control-Allow-Origin, while an unlisted origin (9999) is correctly refused with 403 and no header.
+[13:33:00] [PORTS] VERIFIED - 'ng serve' (no --port flag) LISTENS on 8081 using angular.json, serves /video-vault/popup.html, and the served config.js reports API target http://localhost:8080.
+[13:34:00] [PORTS] BLOCKER FOUND - Port 8080 is already taken by the Windows service PEMHTTPD-x64 (the Apache bundled with the PostgreSQL installer, EnterpriseDB web interface). The backend cannot bind 8080 until that is stopped. The service was deliberately NOT stopped.
