@@ -1,5 +1,5 @@
 import * as storage from './js/storage.js';
-import { detectPlatform, fetchVideoMetadata, formatDuration, sourceFor, thumbnailFor } from './js/utils.js';
+import { detectPlatform, escapeHtml, fetchVideoMetadata, formatDuration, placeholderThumbnail, sourceFor, thumbnailFor } from './js/utils.js';
 import { filterVideos } from './js/search.js';
 import { renderGallery } from './js/gallery.js';
 import { showDetails, showPlayer, confirmDelete } from './js/modal.js';
@@ -13,8 +13,18 @@ import { showAuthRequired, privateContentHtml, unavailableHtml } from './js/down
 import { createNativeYtDlpBridge, setYtDlpBridge } from './js/downloads/downloadManager.js';
 import { vvLog, vvWarn, vvError } from './js/log.js';
 
-const state = { videos: [], view: 'all', query: '', sort: 'newest', collection: '', source: '', selectionMode: false };
+const state = { videos: [], view: 'all', query: '', sort: 'newest', collection: '', source: '', selectionMode: false, selectionAction: '' };
 const selectedVideos = new Set();
+// The action the current selection exists to perform. Each entry point below
+// (Select, Move to folder, Share, Delete) sets one of these, and that is what
+// reveals the card checkboxes — with no action active the cards show no
+// selection affordance at all.
+const SELECTION_MODES = {
+  select: { label: 'SELECT MODE', buttons: ['bulk-favorite'] },
+  move: { label: 'MOVE MODE', buttons: ['bulk-move'] },
+  share: { label: 'SHARE MODE', buttons: ['bulk-share'] },
+  delete: { label: 'DELETE MODE', buttons: ['bulk-delete'] }
+};
 const $ = selector => document.querySelector(selector);
 const gallery = $('#gallery');
 function toast(message) { const element = $('#toast'); element.textContent = `✓  ${message}`; element.classList.add('show'); setTimeout(() => element.classList.remove('show'), 2600); }
@@ -69,9 +79,72 @@ function showDownloadUnavailable(video, result) {
   const body = downloadDialogShell('DOWNLOAD', `<h2>${(video.title || 'Download')}</h2>${unavailableHtml({ message })}<div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
   body.querySelector('[data-download-original]').onclick = () => openOriginal(video);
 }
-async function remove(video) { await storage.deleteVideo(video.id); await refresh(); toast('Video deleted'); }
+async function remove(video) { await storage.deleteVideo(video.id); exitSelectionMode(); await refresh(); toast('Video deleted'); }
 function closeModal() { $('#modal-root').innerHTML = ''; }
-function updateSelection(video, selected, card) { selectedVideos[selected ? 'add' : 'delete'](video.id); card.classList.toggle('is-selected', selected); $('#selected-count').textContent = selectedVideos.size; $('#bulk-actions').hidden = selectedVideos.size === 0; }
+function activeSelectionMode() { return SELECTION_MODES[state.selectionAction] || null; }
+
+/**
+ * Single writer for everything selection mode touches.
+ *
+ * Called after any change to `selectedVideos`, to `state.selectionAction` or to
+ * the rendered cards, because a re-render rebuilds the grid and drops the
+ * per-card `is-selected` class along with it.
+ */
+function syncSelectionDom() {
+  const mode = activeSelectionMode();
+  document.body.classList.toggle('selection-mode', Boolean(mode));
+  $('#select-mode').classList.toggle('active', Boolean(mode));
+  $('#select-mode').textContent = mode ? 'Done' : 'Select';
+  $('#selected-count').textContent = selectedVideos.size;
+  $('#selection-mode-label').textContent = mode ? mode.label : '';
+  // The toolbar belongs to the active mode; the entry-point row is what replaces
+  // it when no mode is running.
+  $('#bulk-actions').hidden = !mode;
+  $('#gallery-actions').hidden = Boolean(mode) || !state.videos.length;
+  const visible = new Set(mode?.buttons || []);
+  document.querySelectorAll('#bulk-actions button').forEach(button => {
+    if (button.id === 'clear-selection' || button.id === 'bulk-select-all') return;
+    button.hidden = !visible.has(button.id);
+    // An action on an empty selection would prompt "Delete 0 selected video(s)?",
+    // so the button is inert until something is ticked.
+    button.disabled = !selectedVideos.size;
+  });
+  document.querySelectorAll('.video-card').forEach(card => card.classList.toggle('is-selected', selectedVideos.has(card.dataset.id)));
+  document.querySelectorAll('.card-select input').forEach(input => {
+    const card = input.closest('.video-card');
+    if (card) input.checked = selectedVideos.has(card.dataset.id);
+  });
+}
+
+function updateSelection(video, selected, card) {
+  selectedVideos[selected ? 'add' : 'delete'](video.id);
+  card.classList.toggle('is-selected', selected);
+  syncSelectionDom();
+}
+// Clears the chosen videos but stays in the current mode, so a mis-click can be
+// undone without losing the mode the user asked for.
+function clearSelection() {
+  selectedVideos.clear();
+  syncSelectionDom();
+}
+function selectAllVisible() {
+  document.querySelectorAll('.video-card').forEach(card => selectedVideos.add(card.dataset.id));
+  syncSelectionDom();
+}
+function enterSelectionMode(action) {
+  state.selectionMode = true;
+  state.selectionAction = action;
+  syncSelectionDom();
+}
+// Leaving the mode also drops the selection, so re-entering a mode later starts
+// from a clean slate instead of acting on stale ids.
+function exitSelectionMode() {
+  state.selectionMode = false;
+  state.selectionAction = '';
+  selectedVideos.clear();
+  syncSelectionDom();
+}
+function toggleSelectionMode() { if (state.selectionMode) exitSelectionMode(); else enterSelectionMode('select'); }
 // Frequent-selection signal: the count itself is written by recordSelection
 // (single writer, no race with updateSelection). Every 3rd selection nudges
 // the video into Favorites as implicit positive feedback.
@@ -83,9 +156,7 @@ function maybeAutoFavorite(video, selected) {
     }
   }).catch(() => { });
 }
-function clearSelection() { selectedVideos.clear(); $('#bulk-actions').hidden = true; document.querySelectorAll('.card-select input').forEach(input => { input.checked = false; }); document.querySelectorAll('.video-card').forEach(card => card.classList.remove('is-selected')); }
 function authenticated(hostname) { return Boolean(localStorage.getItem(`videovault-authenticated:${hostname}`)); }
-function toggleSelectionMode() { state.selectionMode = !state.selectionMode; document.body.classList.toggle('selection-mode', state.selectionMode); $('#select-mode').classList.toggle('active', state.selectionMode); $('#select-mode').textContent = state.selectionMode ? 'Done' : 'Select'; if (!state.selectionMode) clearSelection(); }
 function showApiStatus(status, ok = true) { const element = $('#api-status'); element.textContent = `API ${status}`; element.className = `api-status ${ok ? 'success' : 'error'} show`; clearTimeout(showApiStatus.timer); showApiStatus.timer = setTimeout(() => element.classList.remove('show'), 2400); }
 async function saveVideoFromLink(url, title, tabMetadata = null) {
   const normalizedUrl = url.trim();
@@ -236,9 +307,12 @@ function render() {
   const visible = filterVideos([...state.videos].filter(video => (!state.collection || video.collections?.includes(state.collection)) && (!state.source || sourceFor(video.url) === state.source)), state.query, state.view, state.sort);
   renderSources();
   $('#video-count').textContent = state.videos.length; $('#favorite-count').textContent = state.videos.filter(video => video.favorite).length; $('#result-count').textContent = `${visible.length} ${visible.length === 1 ? 'video' : 'videos'}`; $('#view-label').textContent = state.view === 'favorites' ? 'FAVORITES' : 'YOUR LIBRARY';
-  if (state.view === 'browse') return renderBrowse();
-  if (state.view === 'settings') return renderSettings();
-  if (state.view === 'collections') return renderCollections();
+  // The bulk-action row only makes sense over a grid of cards, so the views that
+  // replace the grid hide it rather than offering actions on nothing. Leaving a
+  // mode active there would strand a toolbar with no cards to act on.
+  if (state.view === 'browse') { exitSelectionMode(); $('#gallery-actions').hidden = true; return renderBrowse(); }
+  if (state.view === 'settings') { exitSelectionMode(); $('#gallery-actions').hidden = true; return renderSettings(); }
+  if (state.view === 'collections') { exitSelectionMode(); $('#gallery-actions').hidden = true; return renderCollections(); }
 
   renderGallery(gallery, visible, {
     hasSearch: Boolean(state.query),
@@ -276,6 +350,9 @@ function render() {
         () => remove(item)
       )
   });
+  // The grid was just rebuilt, so re-apply the selection classes and checkboxes
+  // that renderGallery could not carry over.
+  syncSelectionDom();
 }
 async function openDetails(video) {
   const prefs = getPreferences();
@@ -420,21 +497,24 @@ async function moveSelected() {
   const folder = target.trim();
   if (!collections.includes(folder)) await storage.createCollection(folder);
   await Promise.all([...selectedVideos].map(id => storage.updateVideo(id, { collections: [folder] })));
-  clearSelection(); await refresh(); toast('Videos moved');
+  exitSelectionMode(); await refresh(); toast('Videos moved');
 }
 async function shareSelected() {
   const videos = state.videos.filter(video => selectedVideos.has(video.id));
   const text = videos.map(video => `${video.title}\n${video.url}`).join('\n\n');
   try { if (navigator.share) await navigator.share({ title: 'Shared videos', text }); else await navigator.clipboard.writeText(text); toast(navigator.share ? 'Share sheet opened' : 'Video links copied'); } catch (error) { if (error.name !== 'AbortError') toast('Sharing is unavailable'); }
+  // Dismissing the native share sheet is still a finished share, so the mode ends
+  // either way rather than stranding the user in selection.
+  exitSelectionMode();
 }
 async function deleteSelected() {
   if (!window.confirm(`Delete ${selectedVideos.size} selected video(s)?`)) return;
   await Promise.all([...selectedVideos].map(id => storage.deleteVideo(id)));
-  clearSelection(); await refresh(); toast('Videos deleted');
+  exitSelectionMode(); await refresh(); toast('Videos deleted');
 }
 async function favoriteSelected() {
   await Promise.all([...selectedVideos].map(id => storage.updateVideo(id, { favorite: true })));
-  clearSelection(); await refresh(); toast('Videos added to Favorites');
+  exitSelectionMode(); await refresh(); toast('Videos added to Favorites');
 }
 async function renderCollections() {
   const collections = await storage.getCollections();
@@ -443,26 +523,204 @@ async function renderCollections() {
   gallery.querySelectorAll('[data-collection]').forEach(button => button.onclick = () => { state.collection = state.collection === button.dataset.collection ? '' : button.dataset.collection; state.view = 'all'; document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.view === 'all')); render(); });
 }
 async function refresh() { vvLog('Refreshing video list'); state.videos = await storage.getVideos(); vvLog(`Videos loaded: ${state.videos.length}`); render(); }
+// ---------------------------------------------------------------------------
+// Videos found on the active page
+// ---------------------------------------------------------------------------
+// Appears only when the page carries more than one video. Each entry is saved
+// through the same `storage.saveVideo` -> `js/api.js` -> POST /api/videos path
+// the single-video form already uses; no endpoint is added or bypassed.
+
+let pageVideos = [];
+let selectedPageVideos = new Set();
+
+/** Builds the same record shape `saveVideoFromLink` sends, from a discovered item. */
+function pageVideoCandidate(item) {
+  const url = item.url.trim();
+  return {
+    title: (item.title || '').trim() || sourceFor(url),
+    url,
+    pageUrl: item.pageUrl || url,
+    contentUrl: url,
+    canonicalUrl: item.pageUrl || url,
+    platform: detectPlatform(url),
+    thumbnail: item.thumbnail ? { url: item.thumbnail, width: null, height: null, format: '', quality: 'standard', source: 'page-video', alternatives: [] } : null,
+    video: { duration: item.duration ?? null, width: item.width ?? null, height: item.height ?? null, aspectRatio: item.width && item.height ? Number((item.width / item.height).toFixed(3)) : null },
+    metadata: { extractionMethod: [item.origin || 'page'], extractionSuccess: true }
+  };
+}
+
+function pageVideoItemHtml(item, index) {
+  const resolution = item.width && item.height ? `${item.width}×${item.height}` : '';
+  // formatDuration(null) renders as "0:00", so an unknown duration is dropped
+  // rather than shown as a real zero-length clip.
+  const seconds = Number(item.duration);
+  const duration = Number.isFinite(seconds) && seconds > 0 ? formatDuration(seconds) : '';
+  const meta = [sourceFor(item.url), duration, resolution].filter(Boolean).join(' • ');
+  return (
+    `<label class="page-video" data-uid="${index}">` +
+    `<input type="checkbox" data-page-video aria-label="Select ${escapeHtml(item.title || `Video ${index + 1}`)}">` +
+    `<span class="page-video-thumb"><img src="${escapeHtml(item.thumbnail || placeholderThumbnail())}" alt="" loading="lazy" decoding="async" width="96" height="54"${item.thumbnail ? ' data-thumb="1"' : ''}></span>` +
+    `<span class="page-video-body"><span class="page-video-title">${escapeHtml(item.title || `Video ${index + 1}`)}</span>` +
+    `<span class="page-video-meta">${escapeHtml(meta)}</span>` +
+    `<span class="page-video-url">${escapeHtml(item.url)}</span>` +
+    `<span class="page-video-flags" data-flags></span></span></label>`
+  );
+}
+
+function setPageVideoStatus(message) { $('#page-videos-status').textContent = message; }
+
+function setPageVideoFlag(index, kind, text) {
+  const row = document.querySelector(`.page-video[data-uid="${index}"]`);
+  const slot = row?.querySelector('[data-flags]');
+  if (!slot) return;
+  const flag = document.createElement('span');
+  flag.className = `page-video-flag is-${kind}`;
+  flag.textContent = text;
+  slot.appendChild(flag);
+  if (kind === 'error') row.classList.add('has-error');
+  if (kind === 'saved' || kind === 'done' || kind === 'queued') row.classList.add('is-done');
+}
+
+function updatePageVideoSelection(message) {
+  const count = selectedPageVideos.size;
+  const save = $('#page-videos-save');
+  save.textContent = count ? `Save Selected (${count})` : 'Save Selected';
+  save.disabled = count === 0;
+  $('#page-video-list').querySelectorAll('.page-video').forEach(row => row.classList.toggle('is-selected', selectedPageVideos.has(Number(row.dataset.uid))));
+  setPageVideoStatus(message ?? (count ? `${count} of ${pageVideos.length} selected` : `Select at least one of the ${pageVideos.length} videos found.`));
+}
+
+/**
+ * Flags the videos already in the library.
+ *
+ * One read of the whole list, not one lookup per item, and purely a hint: the
+ * server's own duplicate check on insert remains the thing that actually prevents
+ * a second row. When the backend cannot be reached the flag is simply skipped
+ * and the save reports the real outcome.
+ */
+async function markAlreadySaved() {
+  let saved;
+  try { saved = new Set((await storage.getVideos()).map(video => (video.url || '').trim())); }
+  catch { return; }
+  pageVideos.forEach((item, index) => { if (saved.has(item.url.trim())) setPageVideoFlag(index, 'saved', 'Already saved'); });
+}
+
+async function showPageVideos(videos) {
+  pageVideos = videos;
+  selectedPageVideos = new Set(videos.map((_, index) => index));
+  $('#page-video-count').textContent = videos.length;
+  $('#page-video-source').textContent = sourceFor(videos[0]?.pageUrl || videos[0]?.url || '');
+  $('#page-video-list').innerHTML = videos.map(pageVideoItemHtml).join('');
+  $('#page-videos').hidden = false;
+  updatePageVideoSelection();
+  await markAlreadySaved();
+}
+/**
+ * Saves every chosen video, one request at a time.
+ *
+ * Sequential on purpose: the progress line has to describe what has actually been
+ * committed, and three POSTs fired at once could not say that. Every outcome is
+ * counted separately so a partial failure is never reported as a clean success —
+ * a duplicate rejected by the server is reported as "already saved" rather than
+ * being counted as a new row.
+ */
+async function saveSelectedPageVideos() {
+  const chosen = [...selectedPageVideos].sort((a, b) => a - b).filter(index => pageVideos[index]);
+  if (!chosen.length) { setPageVideoStatus('Select at least one video to save.'); return; }
+  const save = $('#page-videos-save');
+  save.disabled = true;
+  save.textContent = 'Saving…';
+  const results = { saved: [], queued: [], duplicate: [], failed: [] };
+  try {
+    for (const [position, index] of chosen.entries()) {
+      setPageVideoStatus(`Saving ${position + 1} of ${chosen.length}…`);
+      try {
+        const { queued } = await storage.saveVideo(pageVideoCandidate(pageVideos[index]));
+        if (queued) { results.queued.push(index); setPageVideoFlag(index, 'queued', 'Queued — backend unreachable'); }
+        else { results.saved.push(index); setPageVideoFlag(index, 'done', 'Saved'); }
+      } catch (reason) {
+        if (reason?.kind === 'conflict' || reason?.kind === 'duplicate') {
+          vvWarn(`Server reported a duplicate while saving a page video - HTTP status: ${reason?.status ?? 409}`);
+          results.duplicate.push(index);
+          setPageVideoFlag(index, 'saved', 'Already saved');
+        } else {
+          vvError('Page video save failed', reason?.status ? `HTTP status: ${reason.status}` : reason?.kind, reason?.message);
+          results.failed.push(index);
+          setPageVideoFlag(index, 'error', reason?.message || 'Failed to save');
+        }
+      }
+    }
+  } finally {
+    // However the loop ended, the button has to come back to a usable state.
+    const count = selectedPageVideos.size;
+    save.textContent = count ? `Save Selected (${count})` : 'Save Selected';
+  }
+  const plural = count => `${count} video${count === 1 ? '' : 's'}`;
+  const summary = [];
+  if (results.saved.length) summary.push(`${plural(results.saved.length)} saved successfully.`);
+  if (results.duplicate.length) summary.push(`${plural(results.duplicate.length)} already saved.`);
+  if (results.queued.length) summary.push(`${plural(results.queued.length)} queued — the backend was unreachable.`);
+  if (results.failed.length) summary.push(`${plural(results.failed.length)} failed.`);
+  updatePageVideoSelection(summary.join(' ') || 'Nothing was saved.');
+  if (results.saved.length || results.queued.length) {
+    showApiStatus(results.failed.length ? 'partial' : 'saved', results.failed.length === 0);
+    // The gallery is the proof the saves landed, so it is re-read from the server.
+    await refresh();
+  }
+}
+
+/**
+ * Metadata for the tab the user is looking at, read from the live page.
+ *
+ * Returns null outside the extension — the Angular preview has no tabs API, so
+ * the popup falls back to the plain "paste a link" form there, exactly as before.
+ */
+async function activeTabMetadata() {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.query || !chrome.tabs?.sendMessage) return null;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id || !/^https?:/i.test(tab.url || '')) return null;
+    const response = await chrome.tabs.sendMessage(tab.id, { source: 'videovault-popup', message: 'videovault:extract' });
+    return response && typeof response === 'object' ? response : null;
+  } catch { return null; }
+}
 async function saveCurrentVideo() {
   vvLog('Save button clicked');
-  let tabMetadata = null;
-  if (typeof chrome !== 'undefined' && chrome.tabs?.query && chrome.tabs?.sendMessage) {
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (tab?.id && /^https?:/i.test(tab.url || '')) {
-        const response = await chrome.tabs.sendMessage(tab.id, { source: 'videovault-popup', message: 'videovault:extract' });
-        if (response && typeof response === 'object') tabMetadata = response;
-      }
-    } catch { }
-  }
+  const tabMetadata = await activeTabMetadata();
+  // A page holding one video keeps the original one-at-a-time flow untouched. The
+  // chooser only appears when the same page carries several distinct videos, so
+  // the common case never gains an extra step.
+  const discovered = Array.isArray(tabMetadata?.videos) ? tabMetadata.videos.filter(item => item?.url) : [];
+  if (discovered.length > 1) { await showPageVideos(discovered); return; }
   await showSaveLinkForm(tabMetadata);
 }
 document.querySelectorAll('.nav-item').forEach(button => button.onclick = () => { state.view = button.dataset.view; document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item === button)); render(); });
 $('#search-input').oninput = event => { state.query = event.target.value; render(); }; $('#sort-select').onchange = event => { state.sort = event.target.value; render(); }; $('#save-button').onclick = saveCurrentVideo;
-$('#select-mode').onclick = toggleSelectionMode; $('#clear-selection').onclick = clearSelection; $('#bulk-move').onclick = moveSelected; $('#bulk-favorite').onclick = favoriteSelected; $('#bulk-share').onclick = shareSelected; $('#bulk-delete').onclick = deleteSelected;
-$('#theme-toggle').onclick = () => { document.body.classList.toggle('light-theme'); localStorage.setItem('videovault-theme', document.body.classList.contains('light-theme') ? 'light' : 'dark'); };
-if (localStorage.getItem('videovault-theme') === 'light') document.body.classList.add('light-theme');
-document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement.tagName !== 'INPUT') { event.preventDefault(); $('#search-input').focus(); } if (event.key === 'Escape') $('#modal-root').innerHTML = ''; });
+$('#select-mode').onclick = toggleSelectionMode; $('#clear-selection').onclick = exitSelectionMode; $('#bulk-select-all').onclick = selectAllVisible; $('#bulk-move').onclick = moveSelected; $('#bulk-favorite').onclick = favoriteSelected; $('#bulk-share').onclick = shareSelected; $('#bulk-delete').onclick = deleteSelected;
+// Each of these entry points is what puts the gallery into the matching mode and
+// makes the card checkboxes appear.
+document.querySelectorAll('[data-selection-action]').forEach(button => button.onclick = () => enterSelectionMode(button.dataset.selectionAction));
+$('#page-videos-all').onclick = () => { pageVideos.forEach((_, index) => selectedPageVideos.add(index)); updatePageVideoSelection(); };
+$('#page-videos-clear').onclick = () => { selectedPageVideos.clear(); updatePageVideoSelection(); };
+$('#page-videos-save').onclick = saveSelectedPageVideos;
+$('#page-videos-close').onclick = () => { $('#page-videos').hidden = true; };
+$('#page-video-list').addEventListener('change', event => {
+  const input = event.target.closest('[data-page-video]');
+  const index = Number(input?.closest('.page-video')?.dataset.uid);
+  if (!Number.isInteger(index)) return;
+  if (input.checked) selectedPageVideos.add(index); else selectedPageVideos.delete(index);
+  updatePageVideoSelection();
+});
+// A page thumbnail that is hotlink-blocked must not leave a broken image behind.
+$('#page-video-list').addEventListener('error', event => {
+  const image = event.target;
+  if (image?.tagName === 'IMG' && image.dataset.thumb && image.src !== placeholderThumbnail()) image.src = placeholderThumbnail();
+}, true);
+// The light theme paints the page background, which lives on <html>; the class
+// therefore goes on the document element too, or overscroll shows the dark canvas.
+$('#theme-toggle').onclick = () => { const light = document.body.classList.toggle('light-theme'); document.documentElement.classList.toggle('light-theme', light); localStorage.setItem('videovault-theme', light ? 'light' : 'dark'); };
+if (localStorage.getItem('videovault-theme') === 'light') { document.body.classList.add('light-theme'); document.documentElement.classList.add('light-theme'); }
+document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement.tagName !== 'INPUT') { event.preventDefault(); $('#search-input').focus(); } if (event.key === 'Escape') { if ($('#modal-root').innerHTML) $('#modal-root').innerHTML = ''; else if (state.selectionMode) exitSelectionMode(); } });
 try { if (typeof chrome !== 'undefined' && chrome.runtime?.sendNativeMessage && !window['videovault-ytdlp-autowire']) { window['videovault-ytdlp-autowire'] = true; setYtDlpBridge(createNativeYtDlpBridge()); } } catch { /* yt-dlp stays disabled */ }
 // Print the backend this popup will talk to. Loading the library right after
 // makes the very first console line a complete "where am I pointing" answer.

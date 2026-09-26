@@ -7,15 +7,25 @@
   display: grid;
   min-height: 100dvh;
   place-items: stretch;
+  margin: 0;
   padding: 0;
   background: #0a0a0a;
 }
 
+/* The iframe is the whole preview, so it must contribute no margin, border or
+   padding of its own — those were the frame visible around the app. `display:
+   block` removes the inline baseline gap underneath it, and `max-width: 100%`
+   stops it forcing horizontal overflow. */
 iframe {
+  display: block;
   width: 100%;
+  max-width: 100%;
   height: 100dvh;
+  margin: 0;
+  padding: 0;
   border: 0;
   border-radius: 0;
+  background: transparent;
 }
 
 @media (max-width: 440px) {
@@ -24,7 +34,9 @@ iframe {
   }
 
   iframe {
-    width: 100vw;
+    /* 100% rather than 100vw: vw includes the vertical scrollbar width and
+       would push a horizontal scrollbar onto the preview. */
+    width: 100%;
     height: 100dvh;
     border-radius: 0;
   }

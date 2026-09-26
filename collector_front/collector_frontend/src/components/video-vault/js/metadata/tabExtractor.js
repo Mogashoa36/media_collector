@@ -9,7 +9,32 @@
   const SHELL_TITLES = /^(Instagram|TikTok|Twitch|Dailymotion|Facebook|X\s*\/?\s*Twitter|X|Post\s*\/\s*X|Facebook\s*[–—-]\s*(log in|sign up).*|Login\s*•?\s*Instagram)$/i;
   const DIRECT_EXTENSION = /\.(mp4|m4v|mov|mkv|webm|ogg|ogv|m3u8|mpd)(?:$|[?#])/i;
   const absoluteUrl = value => { try { return new URL(value, location.href).href; } catch { return ''; } };
-  const attribute = (element, name) => Number(element.getAttribute(name) || 0) || null;
+  // Optional call: a page with no <video> at all leaves `video` undefined, and
+  // this runs unguarded below, so reading the attribute must tolerate that.
+  const attribute = (element, name) => Number(element?.getAttribute(name) || 0) || null;
+
+  /**
+   * Best human label a media element carries about itself.
+   *
+   * Read from the element and its ancestors rather than from the page, so a gallery
+   * of five players does not label all five with the same document title. Returns ''
+   * when the page offers nothing and the caller falls back to a numbered name.
+   */
+  function labelFor(element) {
+    const attributes = ['aria-label', 'title', 'data-title', 'alt'];
+    for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+      for (const name of attributes) {
+        const value = (node.getAttribute?.(name) || '').trim();
+        if (value) return value.slice(0, 200);
+      }
+    }
+    // A poster file name is a better label than a generic counter.
+    const poster = element.getAttribute?.('poster') || '';
+    const file = poster.split(/[?#]/)[0].split('/').pop() || '';
+    if (file) return decodeURIComponent(file).replace(/\.[a-z0-9]+$/i, '').slice(0, 200);
+    return '';
+  }
+
 
   function thumbnailCandidates() {
     const candidates = [];
@@ -50,16 +75,76 @@
     return { url: selected.url, width: selected.width, height: selected.height, format: selected.url.split(/[?#]/)[0].split('.').pop()?.toLowerCase() || '', quality: area >= 409600 ? 'HD' : 'standard', source: selected.source, alternatives: candidates.slice(1).map(candidate => candidate.url) };
   }
 
+  // A media file the page already exposes. Only absolute http(s) URLs carrying a
+  // recognised media extension qualify, so ordinary links are ignored and the
+  // single-video path keeps behaving exactly as it did.
+  function isDirectMedia(value) {
+    if (!value || !/^https?:/i.test(value)) return false;
+    try { return DIRECT_EXTENSION.test(new URL(value).pathname); } catch { return false; }
+  }
+
   function directMediaUrl() {
     const values = [];
     document.querySelectorAll('video').forEach(video => values.push(video.currentSrc || video.src));
     document.querySelectorAll('video source[src]').forEach(source => values.push(source.src));
     document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]').forEach(metaTag => values.push(metaTag.content));
     for (const value of values) {
-      if (!value || !/^https?:/i.test(value)) continue;
-      try { if (DIRECT_EXTENSION.test(new URL(value).pathname)) return value; } catch { }
+      if (isDirectMedia(value)) return value;
     }
     return '';
+  }
+
+  /**
+   * Every distinct video on the page, not just the first one.
+   *
+   * The popup uses this to offer a "which of these should I save?" list when a page
+   * carries more than one video. It reads only the sources the single-video path
+   * already trusts — <video> elements, their <source> children and the og:video
+   * tags — so no new scraping is introduced. Items are keyed by media URL, which
+   * means a file reachable from two elements is offered once, and only items with
+   * a URL of their own are returned: entries that would all share the page URL
+   * cannot be told apart by the backend's duplicate check.
+   */
+  function discoverVideos() {
+    const found = [];
+    const seen = new Set();
+    const add = candidate => {
+      const url = absoluteUrl(candidate.url);
+      if (!isDirectMedia(url) || seen.has(url)) return;
+      seen.add(url);
+      found.push({ ...candidate, url });
+    };
+    document.querySelectorAll('video').forEach(element => {
+      const detail = {
+        pageUrl: location.href,
+        title: labelFor(element),
+        thumbnail: element.getAttribute('poster') ? absoluteUrl(element.getAttribute('poster')) : '',
+        duration: Number.isFinite(element.duration) ? element.duration : null,
+        width: element.videoWidth || attribute(element, 'width'),
+        height: element.videoHeight || attribute(element, 'height')
+      };
+      add({ ...detail, url: element.currentSrc || element.getAttribute('src'), origin: 'video-element' });
+      // Covers players that never assign currentSrc because they are still
+      // buffering or have not been hydrated yet.
+      element.querySelectorAll('source[src]').forEach(source => {
+        add({ ...detail, url: source.getAttribute('src'), origin: 'video-source' });
+      });
+    });
+    const ogTitle = (document.querySelector('meta[property="og:title"], meta[name="twitter:title"]')?.content || '').trim();
+    const ogImage = (document.querySelector('meta[property="og:image"], meta[name="twitter:image"]')?.content || '').trim();
+    document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]').forEach(tag => {
+      add({
+        url: tag.getAttribute('content'),
+        pageUrl: location.href,
+        title: ogTitle || document.title || '',
+        thumbnail: ogImage ? absoluteUrl(ogImage) : '',
+        duration: null,
+        width: null,
+        height: null,
+        origin: 'open-graph'
+      });
+    });
+    return found;
   }
 
   chrome.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
@@ -82,6 +167,9 @@
       thumbnail: bestCandidate(),
       contentUrl: directMediaUrl(),
       video: { duration, width, height, aspectRatio: width && height ? Number((width / height).toFixed(3)) : null },
+      // In addition to the single-video fields above, which are unchanged: every
+      // distinct video found on this page, for the multi-select save flow.
+      videos: discoverVideos(),
       requiresLogin: false,
       unavailable: false
     });

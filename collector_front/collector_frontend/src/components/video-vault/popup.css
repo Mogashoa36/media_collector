@@ -14,12 +14,48 @@
     box-sizing: border-box;
 }
 
+/* `hidden` has to win over the layout `display` values set further down (the bulk
+   toolbar and the action row are flex containers). Without this the attribute
+   would be silently ignored and those panels would always be on screen. */
+[hidden] {
+    display: none !important;
+}
+
+/*
+ * Hidden scrollbars, not disabled scrolling.
+ *
+ * Only the elements that actually scroll are listed here rather than a blanket
+ * `*` rule: the document itself, the two horizontal rails, and the detected-video
+ * list. Wheel, touchpad, keyboard (Space / Page Up / Home) and find-in-page all
+ * keep working, because nothing about the overflow changes — only its rendering.
+ */
+html {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+html,
 body {
     margin: 0;
-    width: 100%;
-    min-width: 280px;
-    min-height: 100dvh;
+    padding: 0;
+    /* Without a background on <html> the canvas stays the browser default white
+       and shows through wherever body does not reach, which is the white edge
+       around the app. */
     background: var(--bg);
+}
+
+body {
+    width: 100%;
+    /* `min(280px, 100%)` keeps the old minimum width but stops it forcing a
+       horizontal scrollbar inside a narrow popup or iframe. */
+    min-width: min(280px, 100%);
+    min-height: 100dvh;
     color: var(--ink);
     font: 13px/1.4 'DM Sans', sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -38,7 +74,10 @@ button {
 .app-shell {
     width: 100%;
     min-height: 100dvh;
-    padding: clamp(20px, 4vw, 40px) clamp(18px, 5vw, 64px) 90px;
+    /* Global border-box means this padding is inside the 100dvh floor, so a short
+       page no longer overflows and the dark background always reaches the bottom
+       edge. */
+    padding: clamp(16px, 3.5vw, 40px) clamp(14px, 4.5vw, 64px) 90px;
     background: radial-gradient(circle at 100% 0, #292929 0, transparent 30%), var(--bg);
 }
 
@@ -179,7 +218,15 @@ button {
     gap: 7px;
     overflow-x: auto;
     padding: 1px 0 5px;
-    scrollbar-width: thin;
+    /* Scrolls sideways, but the rail itself is not drawn. */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.source-list::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .source-bookmark {
@@ -768,7 +815,10 @@ button {
     background: #b94c50;
 }
 
-body.light-theme {
+/* Listed for :root as well as body because the page background is painted on
+   <html>; a body-only class would leave the dark canvas showing on overscroll. */
+body.light-theme,
+:root.light-theme {
     --bg: #f5f5f5;
     --panel: #fff;
     --panel-2: #e9e9e9;
@@ -944,6 +994,8 @@ body.light-theme {
     text-decoration: none;
     font: 600 12px/1 'DM Sans', sans-serif;
     cursor: pointer;
+}
+
 .card-download {
     border: 0;
     padding: 0 6px;
@@ -956,7 +1008,6 @@ body.light-theme {
 
 .card-download:hover {
     color: #8ab4f8;
-}
 }
 
 .player-open:hover {
@@ -1002,6 +1053,14 @@ body.light-theme {
     gap: 7px;
     overflow-x: auto;
     padding: 2px 0 14px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.platform-picker::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .platform-option {
@@ -1252,20 +1311,6 @@ body.light-theme {
     color: #e47f7c;
 }
 
-.auth-tick {
-    color: #62d391;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.card-select {
-    display: none;
-}
-
-body.selection-mode .card-select {
-    display: grid;
-}
-
 .video-card.is-selected {
     border-color: #62d391;
     background: var(--panel-2);
@@ -1276,13 +1321,20 @@ body.selection-mode .card-select {
     z-index: 2;
     top: 8px;
     left: 8px;
-    display: grid;
+    /* Hidden until an action that needs a selection is running. This rule used to
+       be declared twice, and the later `display: grid` won on source order, which
+       is why the checkbox showed on every card at all times. */
+    display: none;
     width: 22px;
     height: 22px;
     place-items: center;
     cursor: pointer;
     border-radius: 5px;
     background: #111c;
+}
+
+body.selection-mode .card-select {
+    display: grid;
 }
 
 .card-select input {
@@ -1313,6 +1365,259 @@ body.selection-mode .card-select {
 .auth-actions { display: flex; gap: 8px; margin-top: 4px; }
 .auth-detail { color: var(--muted); font-size: 11px; word-break: break-word; }
 .download-row { margin-bottom: 10px; }
+
+/* Card checkbox focus ring — the input itself is visually hidden but still
+   reachable by keyboard. */
+.card-select input:focus-visible+span {
+    outline: 2px solid #8ab4f8;
+    outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Selection mode toolbar
+ * ------------------------------------------------------------------------- */
+.selection-mode-label {
+    padding: 4px 8px;
+    color: #62d391;
+    border: 1px solid #2e6b46;
+    border-radius: 999px;
+    background: #14291d;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+.bulk-actions button:disabled {
+    color: #6d6d6d;
+    border-color: var(--line);
+    background: transparent;
+    cursor: not-allowed;
+    opacity: .65;
+}
+
+.bulk-actions button:disabled:hover {
+    border-color: var(--line);
+}
+
+/* Entry points for the actions that require a selection. Replaced by the mode
+   toolbar while a mode is running. */
+.gallery-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+}
+
+.gallery-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.gallery-action-buttons button {
+    padding: 5px 9px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    font-size: 11px;
+}
+
+.gallery-action-buttons button:hover {
+    color: var(--ink);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.gallery-action-buttons button.is-danger {
+    color: #e47f7c;
+}
+
+.gallery-action-buttons button.is-danger:hover {
+    border-color: #e47f7c;
+}
+
+/* ---------------------------------------------------------------------------
+ * Videos discovered on the active page
+ * ------------------------------------------------------------------------- */
+.page-videos {
+    margin: 14px 0 4px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--panel);
+}
+
+.page-videos-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.page-videos-source {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* Responsive without a hard-coded column count: as many cards as the popup is
+   wide, falling back to a single column in a narrow window. */
+.page-video-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+    gap: 8px;
+    max-height: 46dvh;
+    overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.page-video-list::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+.page-video {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 9px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel-2);
+    cursor: pointer;
+    transition: border-color .2s ease, background .2s ease;
+}
+
+.page-video:hover {
+    border-color: #666;
+}
+
+.page-video.is-selected {
+    border-color: #62d391;
+    background: #14291d;
+}
+
+.page-video.has-error {
+    border-color: #844641;
+}
+
+.page-video input {
+    width: 15px;
+    height: 15px;
+    margin: 2px 0 0;
+    accent-color: #62d391;
+    cursor: pointer;
+}
+
+.page-video-thumb {
+    display: grid;
+    width: 56px;
+    height: 32px;
+    overflow: hidden;
+    place-items: center;
+    border-radius: 5px;
+    background: #282828;
+}
+
+.page-video-thumb img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+}
+
+.page-video-body {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+}
+
+.page-video-title {
+    overflow: hidden;
+    color: var(--ink);
+    font: 600 12px/1.3 'Space Grotesk', sans-serif;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-video-meta {
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.page-video-url {
+    overflow: hidden;
+    color: #6f7679;
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-video-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.page-video-flag {
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+.page-video-flag.is-saved,
+.page-video-flag.is-done {
+    color: #62d391;
+    border-color: #2e6b46;
+    background: #14291d;
+}
+
+.page-video-flag.is-queued {
+    color: #e3c26a;
+    border-color: #6b5a2e;
+    background: #292414;
+}
+
+.page-video-flag.is-error {
+    color: #ff9a91;
+    border-color: #844641;
+    background: #301817;
+}
+
+.page-videos-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.page-videos-status {
+    min-width: 0;
+    flex: 1;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.page-videos-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.page-videos-buttons .primary-button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
 
 /* Recommendations */
 .rec-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }

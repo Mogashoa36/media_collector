@@ -30,11 +30,35 @@
           type="button" hidden>Clear</button></div>
       <div id="source-list" class="source-list"></div>
     </section>
-    <section id="bulk-actions" class="bulk-actions" hidden aria-label="Bulk video actions"><strong><span
-          id="selected-count">0</span> selected</strong><button id="bulk-move" type="button">Move to
-        folder</button><button id="bulk-favorite" type="button">Favorite</button><button id="bulk-share"
-        type="button">Share</button><button id="bulk-delete" class="bulk-danger" type="button">Delete</button><button
-        id="clear-selection" class="clear-source" type="button">Cancel</button></section>
+    <section id="page-videos" class="page-videos" hidden aria-label="Videos found on this page">
+      <div class="page-videos-head">
+        <div class="page-videos-heading"><span class="eyebrow">VIDEOS FOUND: <span id="page-video-count">0</span></span>
+          <p class="page-videos-source" id="page-video-source"></p>
+        </div>
+        <button id="page-videos-close" class="icon-button" type="button" title="Hide detected videos"
+          aria-label="Hide detected videos">×</button>
+      </div>
+      <div id="page-video-list" class="page-video-list" role="group" aria-label="Detected videos"></div>
+      <div class="page-videos-foot">
+        <span class="page-videos-status" id="page-videos-status" role="status" aria-live="polite"></span>
+        <div class="page-videos-buttons"><button id="page-videos-all" class="select-mode" type="button">Select
+            All</button><button id="page-videos-clear" class="select-mode" type="button">Clear</button><button
+            id="page-videos-save" class="primary-button" type="button">Save Selected</button></div>
+      </div>
+    </section>
+    <section id="gallery-actions" class="gallery-actions" hidden aria-label="Actions that select videos">
+      <span class="eyebrow">BULK ACTIONS</span>
+      <div class="gallery-action-buttons"><button type="button" data-selection-action="move">Move to
+          folder</button><button type="button" data-selection-action="share">Share</button><button
+          type="button" data-selection-action="delete" class="is-danger">Delete</button></div>
+    </section>
+    <section id="bulk-actions" class="bulk-actions" hidden aria-label="Bulk video actions"><span
+        class="selection-mode-label" id="selection-mode-label">SELECT MODE</span><strong><span
+          id="selected-count">0</span> selected</strong><button id="bulk-select-all" type="button">Select
+          all</button><button id="bulk-move" type="button">Move</button><button id="bulk-favorite"
+          type="button">Favorite</button><button id="bulk-share" type="button">Share</button><button
+          id="bulk-delete" class="bulk-danger" type="button">Delete</button><button id="clear-selection"
+          class="clear-source" type="button">Cancel</button></section>
     <nav class="view-nav" aria-label="Video views"><button class="nav-item active" data-view="all">Gallery <b
           id="video-count">0</b></button><button class="nav-item" data-view="browse">Browse</button><button
         class="nav-item" data-view="favorites">Favorites <b id="favorite-count">0</b></button><button class="nav-item"

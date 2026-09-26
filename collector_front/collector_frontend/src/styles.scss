@@ -1,1 +1,21 @@
-/* You can add global styles to this file, and also import other style files */
+/* Global reset for the Angular preview shell.
+ *
+ * `src/index.html` ships no reset, so the browser default `body { margin: 8px }`
+ * applied to the host page and left a white band around the VideoVault iframe on
+ * all four sides. Resetting the box here is what lets the preview fill the whole
+ * window. The VideoVault's own styling lives in popup.css and is unaffected.
+ */
+html,
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100%;
+    /* Matches the VideoVault canvas so any overscroll matches the app. */
+    background: #0a0a0a;
+}
+
+app-root {
+    display: block;
+    min-height: 100%;
+}
