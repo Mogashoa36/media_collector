@@ -8,6 +8,14 @@
     --accent: #fff;
     --accent-soft: #292929;
     --shadow: 0 18px 45px #0009;
+    /* One knob for the whole UI's text scale.
+       Browser zoom, OS display scaling and a narrow popup all shrink the CSS-pixel
+       viewport, and `vw` shrinks with it, so the type steps down instead of
+       overflowing. Every size below the body is expressed in `em` against this,
+       so this single value scales the entire interface coherently. */
+    --fs: clamp(12px, 11.2px + 0.32vw, 15.5px);
+    /* Tap/click target floor. 28px is the practical minimum for a popup control. */
+    --tap: 28px;
 }
 
 * {
@@ -54,11 +62,30 @@ body {
     width: 100%;
     /* `min(280px, 100%)` keeps the old minimum width but stops it forcing a
        horizontal scrollbar inside a narrow popup or iframe. */
-    min-width: min(280px, 100%);
+    min-width: min(240px, 100%);
     min-height: 100dvh;
     color: var(--ink);
-    font: 13px/1.4 'DM Sans', sans-serif;
+    /* The base of the whole `em`-based type scale. */
+    font: var(--fs)/1.4 'DM Sans', sans-serif;
     -webkit-font-smoothing: antialiased;
+}
+
+/* Nothing in this app is allowed to be wider than its container. Long unbroken
+   titles, URLs and host names are the usual culprits at 200% zoom, where the CSS
+   pixel budget roughly halves. `overflow-wrap` breaks them instead of letting
+   them push a horizontal scrollbar onto the page. */
+h1,
+h2,
+h3,
+p,
+span,
+div,
+dd,
+dt,
+label,
+button,
+a {
+    overflow-wrap: anywhere;
 }
 
 button,
@@ -71,13 +98,26 @@ button {
     cursor: pointer;
 }
 
+/* Every control shrinks rather than overflowing its row. */
+button,
+select,
+input {
+    min-width: 0;
+    max-width: 100%;
+}
+
+img {
+    max-width: 100%;
+}
+
 .app-shell {
     width: 100%;
+    max-width: 100%;
     min-height: 100dvh;
     /* Global border-box means this padding is inside the 100dvh floor, so a short
        page no longer overflows and the dark background always reaches the bottom
        edge. */
-    padding: clamp(16px, 3.5vw, 40px) clamp(14px, 4.5vw, 64px) 90px;
+    padding: clamp(12px, 3.2vw, 40px) clamp(10px, 4.5vw, 64px) clamp(76px, 14vw, 90px);
     background: radial-gradient(circle at 100% 0, #292929 0, transparent 30%), var(--bg);
 }
 
@@ -94,16 +134,19 @@ button {
 }
 
 .topbar {
+    flex-wrap: wrap;
     justify-content: space-between;
-    margin-bottom: 21px;
+    gap: 8px;
+    margin-bottom: clamp(12px, 2.4vw, 21px);
 }
 
 .brand {
+    min-width: 0;
     color: var(--ink);
     display: flex;
     align-items: center;
     gap: 9px;
-    font: 700 19px 'Space Grotesk', sans-serif;
+    font: 700 clamp(15px, 1.15vw + 13px, 19px) 'Space Grotesk', sans-serif;
     letter-spacing: -.6px;
     text-decoration: none;
 }
@@ -113,8 +156,9 @@ button {
 }
 
 .brand-mark {
-    width: 25px;
-    height: 25px;
+    width: clamp(21px, 2.1vw, 25px);
+    height: clamp(21px, 2.1vw, 25px);
+    flex: 0 0 auto;
     border-radius: 8px 8px 8px 2px;
     display: grid;
     place-items: center;
@@ -133,6 +177,7 @@ button {
 }
 
 .header-actions {
+    flex: 0 0 auto;
     gap: 5px;
 }
 
@@ -141,10 +186,11 @@ button {
     border: 0;
     background: transparent;
     color: var(--muted);
-    width: 30px;
-    height: 30px;
+    width: clamp(28px, 3vw, 30px);
+    height: clamp(28px, 3vw, 30px);
+    flex: 0 0 auto;
     border-radius: 8px;
-    font-size: 17px;
+    font-size: 1.2em;
 }
 
 .icon-button:hover,
@@ -153,25 +199,42 @@ button {
     background: var(--panel-2);
 }
 
+/* Focus is always visible, so a keyboard user can see where they are in the
+   new dropdown, the suggestions list and the card action row. */
+:focus-visible {
+    outline: 2px solid #8ab4f8;
+    outline-offset: 2px;
+}
+
+.search-block {
+    position: relative;
+    z-index: 3;
+}
+
 .search-row {
-    height: 48px;
-    padding: 0 14px;
+    min-height: clamp(38px, 5.4vw, 48px);
+    padding: 0 clamp(9px, 1.5vw, 14px);
     gap: 9px;
     border: 1px solid var(--line);
     background: var(--panel);
     border-radius: 11px;
 }
 
+.search-row:focus-within {
+    border-color: var(--accent);
+}
+
 .search-icon {
+    flex: 0 0 auto;
     color: var(--accent);
-    font-size: 25px;
+    font-size: clamp(17px, 2.3vw, 25px);
     transform: rotate(-20deg);
     line-height: 1;
 }
 
 .search-row input {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 auto;
     color: var(--ink);
     border: 0;
     outline: 0;
@@ -183,97 +246,290 @@ button {
 }
 
 .search-row kbd {
+    flex: 0 0 auto;
     padding: 1px 6px;
     color: #aaa;
     border: 1px solid var(--line);
     border-radius: 5px;
-    font-size: 11px;
+    font-family: inherit;
+    font-size: .85em;
 }
 
-.source-bookmarks {
-    margin-top: 15px;
+/* ---------------------------------------------------------------------------
+ * Search suggestions
+ * ------------------------------------------------------------------------- */
+.search-suggestions {
+    position: absolute;
+    z-index: 6;
+    top: calc(100% + 5px);
+    right: 0;
+    left: 0;
+    display: grid;
+    gap: 2px;
+    max-height: min(46dvh, 320px);
+    overflow-y: auto;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
 
-.source-heading {
+.search-suggestions::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+.search-suggestion {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
+    gap: 8px;
+    min-width: 0;
+    padding: 7px 8px;
+    color: var(--ink);
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    text-align: left;
+    font-size: .92em;
+}
+
+.search-suggestion:hover,
+.search-suggestion.is-active {
+    background: var(--accent-soft);
+}
+
+.search-suggestion-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-suggestion-meta {
+    margin-left: auto;
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: .85em;
+}
+
+.search-suggestions-empty {
+    padding: 9px 8px;
+    color: var(--muted);
+    font-size: .88em;
+}
+
+
+/* ---------------------------------------------------------------------------
+ * Source picker
+ * ------------------------------------------------------------------------- */
+.source-picker {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: clamp(9px, 1.6vw, 15px);
+}
+
+.source-toggle {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    gap: 8px;
+    min-height: var(--tap);
+    padding: 0 clamp(8px, 1.3vw, 11px);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    text-align: left;
+    font-size: .92em;
+    transition: border-color .2s ease, background .2s ease;
+}
+
+.source-toggle:hover,
+.source-toggle[aria-expanded="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.source-toggle-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.source-toggle-count {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 1px 6px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: .82em;
+}
+
+/* Chevron drawn with borders so there is no glyph to fall back to. */
+.source-caret {
+    width: 0;
+    height: 0;
+    flex: 0 0 auto;
+    border-top: 5px solid var(--muted);
+    border-right: 4px solid transparent;
+    border-left: 4px solid transparent;
+    transition: transform .2s ease;
+}
+
+.source-toggle[aria-expanded="true"] .source-caret {
+    transform: rotate(180deg);
+}
+
+/* The site icon. Same element everywhere: a fixed square that clips whatever
+   image lands in it, so a missing or oddly shaped favicon cannot change the
+   layout. */
+.site-icon {
+    display: grid;
+    width: clamp(15px, 1.7vw, 18px);
+    height: clamp(15px, 1.7vw, 18px);
+    flex: 0 0 auto;
+    overflow: hidden;
+    place-items: center;
+    border-radius: 4px;
+    background: var(--panel-2);
+}
+
+.site-icon img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
 }
 
 .clear-source {
-    padding: 0;
+    flex: 0 0 auto;
+    min-height: var(--tap);
+    padding: 0 2px;
     color: var(--muted);
     border: 0;
     background: transparent;
-    font-size: 11px;
+    font-size: .88em;
 }
 
 .clear-source:hover {
     color: var(--ink);
 }
 
-.source-list {
-    display: flex;
-    gap: 7px;
-    overflow-x: auto;
-    padding: 1px 0 5px;
-    /* Scrolls sideways, but the rail itself is not drawn. */
+.source-menu {
+    position: absolute;
+    z-index: 6;
+    top: calc(100% + 5px);
+    right: 0;
+    left: 0;
+    display: grid;
+    gap: 1px;
+    max-height: min(52dvh, 360px);
+    overflow-y: auto;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
     scrollbar-width: none;
     -ms-overflow-style: none;
 }
 
-.source-list::-webkit-scrollbar {
+.source-menu::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
 }
 
-.source-bookmark {
-    display: inline-flex;
-    flex: 0 0 auto;
+.source-option {
+    display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 7px 10px;
+    gap: 9px;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 6px 8px;
     color: var(--muted);
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: 7px;
-    background: var(--panel);
-    font-size: 11px;
+    background: transparent;
+    text-align: left;
+    font-size: .92em;
 }
 
-.source-bookmark b {
+.source-option:hover,
+.source-option.is-active {
     color: var(--ink);
-    font-size: 10px;
-}
-
-.source-bookmark:hover,
-.source-bookmark.selected {
-    color: var(--ink);
-    border-color: var(--accent);
     background: var(--accent-soft);
 }
 
+.source-option.is-selected {
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.source-option-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.source-option-count {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: .85em;
+}
+
+.source-option.is-selected .source-option-count {
+    color: var(--ink);
+}
+
+
+/* The five views stay on one line and scroll inside their own box when the
+   popup is too narrow for them. A scroller is used rather than wrapping so the
+   active-tab underline stays attached to the nav's own bottom edge, and the
+   overflow is contained here instead of becoming a page-level scrollbar. */
 .view-nav {
-    gap: clamp(14px, 4vw, 30px);
-    margin: 25px 1px 20px;
+    gap: clamp(12px, 3.4vw, 30px);
+    margin: clamp(16px, 3.4vw, 25px) 0 clamp(12px, 3vw, 20px);
+    overflow-x: auto;
+    padding-bottom: 1px;
     border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.view-nav::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .nav-item {
     position: relative;
+    flex: 0 0 auto;
     padding: 0 0 12px;
     color: var(--muted);
     border: 0;
     background: none;
-    font-size: 12px;
+    font-size: .92em;
     white-space: nowrap;
 }
 
 .nav-item b {
     margin-left: 4px;
     color: #777;
-    font-size: 11px;
+    font-size: .9em;
 }
 
 .nav-item.active {
@@ -296,14 +552,25 @@ button {
     color: var(--accent);
 }
 
+/* Search, source filter, sort, view and the action buttons all stay usable at
+   every width: the two groups wrap onto separate rows rather than squeezing
+   each other or overlapping. */
 .toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
-    margin-bottom: 11px;
+    gap: 8px;
+    margin-bottom: clamp(8px, 1.6vw, 11px);
+}
+
+.toolbar-label {
+    min-width: 0;
 }
 
 .eyebrow {
     color: #7d8587;
-    font-size: 10px;
+    font-size: .77em;
     font-weight: 700;
     letter-spacing: 1.3px;
 }
@@ -311,32 +578,42 @@ button {
 .result-count {
     color: #596164;
     margin-left: 7px;
-    font-size: 11px;
+    font-size: .85em;
 }
 
 .toolbar select {
-    padding: 5px 25px 5px 8px;
+    flex: 0 1 auto;
+    min-height: var(--tap);
+    padding: 0 clamp(18px, 2.4vw, 25px) 0 clamp(6px, 1vw, 8px);
     color: var(--muted);
     border: 1px solid var(--line);
     border-radius: 7px;
     outline: 0;
     background: var(--panel);
-    font-size: 11px;
+    font-size: .85em;
 }
 
 .toolbar-actions {
     display: flex;
     align-items: center;
+    flex: 0 0 auto;
     gap: 7px;
 }
 
 .select-mode {
-    padding: 5px 9px;
+    min-height: var(--tap);
+    padding: 0 clamp(7px, 1.2vw, 9px);
     color: var(--muted);
     border: 1px solid var(--line);
     border-radius: 7px;
     background: var(--panel);
-    font-size: 11px;
+    font-size: .85em;
+    white-space: nowrap;
+}
+
+.select-mode:hover {
+    color: var(--ink);
+    border-color: var(--accent);
 }
 
 .select-mode.active {
@@ -344,16 +621,31 @@ button {
     border-color: #62d391;
 }
 
+/* ---------------------------------------------------------------------------
+ * Gallery
+ *
+ * `auto-fill` + a fluid `minmax` gives 1 column in a narrow popup, 2 in a medium
+ * one, 3+ on a wide desktop, with no fixed breakpoints to maintain. `min(100%, …)`
+ * is what stops the track from exceeding the container — without it a 168px floor
+ * in a 150px-wide popup is exactly what produces a horizontal scrollbar.
+ * ------------------------------------------------------------------------- */
 .gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(168px, 21vw, 330px)), 1fr));
+    gap: clamp(8px, 1.6vw, 16px);
     padding-bottom: 67px;
 }
 
 .video-card {
-    display: flex;
-    min-height: 110px;
+    /* Each card is its own query container, so a card's internals react to the
+       space the grid actually gave them rather than to the window width. That is
+       what keeps one card design usable in a 1-column narrow popup and in a
+       4-column desktop grid. */
+    container-type: inline-size;
+    container-name: card;
+    display: grid;
+    grid-template-rows: auto auto;
+    align-content: start;
     overflow: hidden;
     border: 1px solid transparent;
     border-radius: 12px;
@@ -369,7 +661,7 @@ button {
 
 .thumbnail-wrap {
     position: relative;
-    flex: 0 0 clamp(124px, 30%, 190px);
+    aspect-ratio: 16 / 9;
     overflow: hidden;
     background: #282828;
 }
@@ -377,9 +669,16 @@ button {
 .thumbnail-wrap img {
     width: 100%;
     height: 100%;
-    min-height: 110px;
     display: block;
+    /* `cover` fills the 16:9 frame without distorting the image and `center`
+       keeps a thumbnail's subject in view. The source image is never scaled by
+       the app — this only decides how the best available one is painted. */
     object-fit: cover;
+    object-position: center;
+    /* Explicitly not `pixelated`, and no filter/contrast trick: the browser does
+       ordinary high-quality resampling, because the real fix for a soft image is
+       a better source image, which is resolved in js/entity/video.js. */
+    image-rendering: auto;
     transition: transform .3s ease;
 }
 
@@ -395,7 +694,7 @@ button {
     color: white;
     opacity: 0;
     background: #1118;
-    font-size: 22px;
+    font-size: clamp(15px, 2.2vw, 22px);
     transition: opacity .2s ease;
 }
 
@@ -403,46 +702,128 @@ button {
     opacity: 1;
 }
 
-.card-favorite {
+/* ---------------------------------------------------------------------------
+ * Thumbnail badges
+ *
+ * Two pinned flex rows. Because each row lays out its own children, its two ends
+ * can never overlap however narrow the card gets or however large the type scale
+ * has become — which is the whole point of not absolutely positioning each badge
+ * against the card.
+ * ------------------------------------------------------------------------- */
+.thumb-badges,
+.thumb-foot {
     position: absolute;
-    top: 7px;
-    right: 7px;
+    z-index: 2;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+    padding: clamp(4px, 1.1vw, 7px);
+    /* Purely decorative chrome: clicks belong to the card underneath. */
+    pointer-events: none;
+}
+
+.thumb-badges {
+    top: 0;
+}
+
+.thumb-foot {
+    bottom: 0;
+    align-items: flex-end;
+}
+
+.thumb-badges>*,
+.thumb-foot>* {
+    min-width: 0;
+}
+
+.new-badge,
+.quality-badge,
+.duration-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px clamp(4px, .8vw, 6px);
+    border-radius: 4px;
+    color: #fff;
+    background: #111c;
+    font-size: clamp(9px, 1.1vw, 10px);
+    font-weight: 700;
+    letter-spacing: .2px;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.new-badge {
+    color: #0a1a10;
+    background: #62d391;
+}
+
+.new-badge-dot {
+    width: .45em;
+    height: .45em;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.quality-badge {
+    margin-left: auto;
+    box-shadow: inset 0 0 0 1px #ffffff2e;
+}
+
+.card-favorite {
     display: grid;
-    width: 25px;
-    height: 25px;
+    width: clamp(26px, 3.4vw, 30px);
+    height: clamp(26px, 3.4vw, 30px);
+    flex: 0 0 auto;
     place-items: center;
     padding: 0;
-    color: white;
-    border: 0;
-    border-radius: 50%;
-    background: #171717aa;
-    font-size: 17px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel-2);
+    font-size: 1.1em;
+    line-height: 1;
+    transition: color .2s ease, border-color .2s ease, background .2s ease;
+}
+
+.card-favorite:hover {
+    color: var(--ink);
+    border-color: var(--accent);
 }
 
 .card-favorite.is-favorite {
-    color: var(--accent);
+    color: #e87b7b;
+    border-color: #694037;
 }
 
 .card-content {
+    display: grid;
+    gap: clamp(4px, .9vw, 9px);
     min-width: 0;
-    padding: 15px 13px 10px;
+    padding: clamp(7px, 1.4vw, 13px) clamp(8px, 1.5vw, 13px) clamp(8px, 1.5vw, 12px);
 }
 
 .card-title {
     display: -webkit-box;
     overflow: hidden;
     color: var(--ink);
-    font: 600 14px/1.3 'Space Grotesk', sans-serif;
+    font: 600 clamp(12px, .3vw + 11.3px, 14px) / 1.3 'Space Grotesk', sans-serif;
     -webkit-box-orient: vertical;
--webkit-line-clamp: 2;
+    -webkit-line-clamp: 2;
 }
 
 .card-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 5px;
-    margin-top: 10px;
+    min-width: 0;
     color: var(--muted);
-    white-space: nowrap;
-    font-size: 10px;
+    font-size: .77em;
 }
 
 .platform-dot {
@@ -453,7 +834,60 @@ button {
     background: var(--accent);
 }
 
+.card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* Download is a real, labelled button rather than a glyph inside a metadata line.
+   On a narrow card the label collapses and the arrow glyph remains, which is
+   still unambiguous at that size. */
+.card-download {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: var(--tap);
+    min-width: var(--tap);
+    flex: 1 1 auto;
+    padding: 0 clamp(7px, 1.3vw, 11px);
+    color: #0b1a11;
+    border: 1px solid #62d391;
+    border-radius: 8px;
+    background: #62d391;
+    font-size: .82em;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: filter .2s ease, transform .1s ease, box-shadow .2s ease;
+}
+
+.card-download:hover {
+    filter: brightness(1.1);
+    box-shadow: 0 3px 12px #62d39140;
+}
+
+.card-download:active {
+    transform: translateY(1px);
+}
+
+.download-glyph {
+    flex: 0 0 auto;
+    font-size: 1.05em;
+    line-height: 1;
+}
+
+.download-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .more-button {
+    min-height: var(--tap);
+    min-width: var(--tap);
+    flex: 0 0 auto;
     margin-left: auto;
     padding: 0 2px;
     color: #888;
@@ -468,16 +902,17 @@ button {
 
 .save-button {
     position: fixed;
-    right: clamp(18px, 5vw, 64px);
-    bottom: 22px;
-    left: clamp(18px, 5vw, 64px);
-    height: 48px;
+    right: clamp(10px, 5vw, 64px);
+    bottom: clamp(14px, 3vw, 22px);
+    left: clamp(10px, 5vw, 64px);
+    height: clamp(42px, 6.4vw, 48px);
     color: #090909;
     border: 0;
     border-radius: 10px;
     background: var(--accent);
     box-shadow: 0 7px 20px #0008;
     font-weight: 700;
+    font-size: clamp(13px, .4vw + 12px, 16px);
     transition: transform .2s ease, background .2s ease;
 }
 
@@ -526,12 +961,14 @@ button {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
     padding: 13px 12px;
     color: var(--ink);
     border: 1px solid var(--line);
     border-radius: 9px;
     background: var(--panel);
     text-align: left;
+    font-size: .92em;
 }
 
 .collection-chip:hover,
@@ -554,9 +991,9 @@ button {
 .toast {
     position: fixed;
     z-index: 10;
-    right: 20px;
-    bottom: 74px;
-    left: 20px;
+    right: clamp(8px, 3vw, 20px);
+    bottom: clamp(58px, 12vw, 74px);
+    left: clamp(8px, 3vw, 20px);
     padding: 11px 14px;
     color: #c8f4da;
     border: 1px solid #356549;
@@ -662,14 +1099,18 @@ button {
     inset: 0;
     display: grid;
     place-items: center;
-    padding: 20px;
+    /* Scales with the popup so a dialog never eats the whole viewport in a narrow
+       window, and never leaves only 8px of margin on a wide one. */
+    padding: clamp(8px, 3vw, 20px);
+    overflow-y: auto;
     background: #080909c9;
 }
 
 .modal,
 .confirm-modal {
     width: 100%;
-    overflow: hidden;
+    max-height: 100%;
+    overflow-y: auto;
     border: 1px solid var(--line);
     border-radius: 14px;
     background: var(--panel);
@@ -712,7 +1153,7 @@ button {
 .confirm-modal h2 {
     margin: 7px 0 18px;
     color: var(--ink);
-    font: 600 20px/1.2 'Space Grotesk', sans-serif;
+    font: 600 clamp(16px, 1.2vw + 14px, 20px) / 1.2 'Space Grotesk', sans-serif;
 }
 
 .modal dl {
@@ -726,7 +1167,7 @@ button {
 
 .modal dt {
     color: #727b7e;
-    font-size: 10px;
+    font-size: .77em;
     text-transform: uppercase;
 }
 
@@ -736,22 +1177,28 @@ button {
     color: var(--ink);
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 11px;
+    font-size: .85em;
 }
 
 .modal-actions {
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 15px;
+}
+
+.modal-actions>* {
+    flex: 1 1 auto;
 }
 
 .primary-button,
 .secondary-button,
 .danger-button {
-    min-height: 34px;
-    padding: 0 12px;
+    min-height: var(--tap);
+    padding: 0 clamp(8px, 1.6vw, 12px);
     border-radius: 8px;
-    font-size: 11px;
+    font-size: .85em;
     font-weight: 700;
+    white-space: nowrap;
 }
 
 .primary-button {
@@ -777,8 +1224,20 @@ button {
 
 .confirm-modal {
     max-width: 310px;
-    padding: 24px;
+    padding: clamp(16px, 3vw, 24px);
     text-align: center;
+}
+
+.confirm-modal p {
+    margin: 0 0 20px;
+    color: var(--muted);
+    font-size: .92em;
+}
+
+.confirm-modal>div {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
 }
 
 .warning-icon {
@@ -795,18 +1254,7 @@ button {
 
 .confirm-modal h2 {
     margin-bottom: 7px;
-    font-size: 18px;
-}
-
-.confirm-modal p {
-    margin: 0 0 20px;
-    color: var(--muted);
-    font-size: 12px;
-}
-
-.confirm-modal>div {
-    justify-content: center;
-    gap: 8px;
+    font-size: clamp(15px, 1.1vw + 13px, 18px);
 }
 
 .danger-button {
@@ -839,7 +1287,7 @@ body.light-theme,
 }
 
 /* Keep the installed popup compact while allowing the web preview to expand. */
-@media (min-width: 441px) {
+@media (min-width: 300px) {
     body {
         min-width: 0;
     }
@@ -942,18 +1390,8 @@ body.light-theme,
     flex: 1;
 }
 
-.duration-badge {
-    position: absolute;
-    right: 7px;
-    bottom: 7px;
-    z-index: 1;
-    padding: 2px 5px;
-    color: #fff;
-    border-radius: 4px;
-    background: #111c;
-    font-size: 10px;
-    font-weight: 700;
-}
+/* The duration badge is styled with the other thumbnail badges above; it only
+   appears here when it needs the fixed bottom-right slot of the thumbnail foot. */
 
 .player-modal {
     position: relative;
@@ -994,20 +1432,6 @@ body.light-theme,
     text-decoration: none;
     font: 600 12px/1 'DM Sans', sans-serif;
     cursor: pointer;
-}
-
-.card-download {
-    border: 0;
-    padding: 0 6px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1;
-    cursor: pointer;
-}
-
-.card-download:hover {
-    color: #8ab4f8;
 }
 
 .player-open:hover {
@@ -1093,7 +1517,9 @@ body.light-theme,
 
 .browse-card {
     display: grid;
-    grid-template-columns: 115px 1fr;
+    /* The thumbnail column is a share of the card, not a fixed 115px, so a browse
+       row in a narrow popup does not leave 115px of a 150px-wide row for text. */
+    grid-template-columns: minmax(58px, 30%) 1fr;
     gap: 10px;
     overflow: hidden;
     border: 1px solid var(--line);
@@ -1111,9 +1537,12 @@ body.light-theme,
 }
 
 .browse-card img {
-    width: 115px;
-    height: 88px;
+    width: 100%;
+    height: 100%;
+    min-height: 64px;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
+    object-position: center;
     background: #222;
 }
 
@@ -1160,11 +1589,13 @@ body.light-theme,
 .settings-panel>label {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 9px;
+    min-width: 0;
     padding: 11px 0;
     border-bottom: 1px solid var(--line);
     color: var(--ink);
-    font-size: 12px;
+    font-size: .92em;
 }
 
 .settings-panel input {
@@ -1239,12 +1670,18 @@ body.light-theme,
 .api-status {
     position: fixed;
     z-index: 15;
-    top: 18px;
-    right: 18px;
+    top: clamp(8px, 2vw, 18px);
+    right: clamp(8px, 2vw, 18px);
+    /* Capped so the transient badge can never cover the brand or the header
+       buttons in a narrow popup. */
+    max-width: min(50%, 220px);
+    overflow: hidden;
     padding: 6px 9px;
     border: 1px solid;
     border-radius: 6px;
-    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .77em;
     font-weight: 700;
     opacity: 0;
     transform: translateY(-6px);
@@ -1278,6 +1715,7 @@ body.light-theme,
 .bulk-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 7px;
     margin: 12px 0 -7px;
     padding: 9px 10px;
@@ -1289,18 +1727,20 @@ body.light-theme,
 .bulk-actions strong {
     margin-right: auto;
     color: var(--ink);
-    font-size: 11px;
+    font-size: .85em;
     white-space: nowrap;
 }
 
 .bulk-actions button {
-    padding: 6px 8px;
+    min-height: var(--tap);
+    padding: 0 clamp(6px, 1.1vw, 8px);
     color: var(--ink);
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--panel-2);
-    font-size: 10px;
+    font-size: .77em;
     font-weight: 700;
+    white-space: nowrap;
 }
 
 .bulk-actions button:hover {
@@ -1316,17 +1756,21 @@ body.light-theme,
     background: var(--panel-2);
 }
 
+/* The checkbox lives in the thumbnail's *bottom* row, opposite the duration. The
+   top row is the New/quality badge bar, so a selection in progress can never land
+   on top of either badge. */
 .card-select {
-    position: absolute;
-    z-index: 2;
-    top: 8px;
-    left: 8px;
+    position: relative;
+    /* The thumbnail foot is click-through chrome; the checkbox is a real control
+       and has to opt back in. */
+    pointer-events: auto;
     /* Hidden until an action that needs a selection is running. This rule used to
        be declared twice, and the later `display: grid` won on source order, which
        is why the checkbox showed on every card at all times. */
     display: none;
-    width: 22px;
-    height: 22px;
+    width: clamp(20px, 2.6vw, 22px);
+    height: clamp(20px, 2.6vw, 22px);
+    flex: 0 0 auto;
     place-items: center;
     cursor: pointer;
     border-radius: 5px;
@@ -1334,6 +1778,66 @@ body.light-theme,
 }
 
 body.selection-mode .card-select {
+
+/* ---------------------------------------------------------------------------
+ * Card-internal responsiveness
+ *
+ * These query the *card*, not the window, so a card adapts to the track the grid
+ * handed it. That is what holds the thumbnail at roughly 70% of the card's
+ * visual area: a 16:9 image is 0.5625 x the card width tall, so a content block
+ * of about 0.24 x the card width puts the split at 70/30. The queries below trim
+ * the content block as the card narrows, keeping that ratio instead of letting
+ * the text slowly eat the image.
+ * ------------------------------------------------------------------------- */
+@container card (max-width: 250px) {
+
+    /* One title line and tighter padding: the arrow glyph alone carries the
+       download action, which is still an obvious target at this size. */
+    .card-title {
+        -webkit-line-clamp: 1;
+    }
+
+    .card-content {
+        gap: 4px;
+        padding: 6px 8px 8px;
+    }
+
+    .download-label {
+        display: none;
+    }
+
+    .card-download {
+        flex: 0 0 auto;
+        padding: 0 8px;
+    }
+}
+
+@container card (max-width: 178px) {
+
+    /* Too narrow for a separator and a date to be worth the space: the platform
+       stays (it identifies the video) and the date goes, so the row is never
+       ellipsised into nonsense. */
+    .card-sep,
+    .card-date {
+        display: none;
+    }
+
+    .card-favorite,
+    .more-button {
+        width: 26px;
+        height: 26px;
+        min-width: 26px;
+        min-height: 26px;
+    }
+
+    .new-badge,
+    .quality-badge,
+    .duration-badge {
+        font-size: 9px;
+        padding: 1px 4px;
+    }
+}
+
     display: grid;
 }
 
@@ -1355,15 +1859,15 @@ body.selection-mode .card-select {
     box-shadow: inset 0 0 0 3px #111;
 }
 /* Download + auth states (matches existing dark panel style) */
-.download-modal h2 { margin: 6px 0 12px; font: 600 17px 'Space Grotesk', sans-serif; }
+.download-modal h2 { margin: 6px 0 12px; font: 600 clamp(14px, 1vw + 12px, 17px) 'Space Grotesk', sans-serif; }
 .download-options { display: grid; gap: 8px; margin: 10px 0; }
-.download-options label { display: flex; gap: 8px; align-items: center; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; cursor: pointer; }
-.download-state { color: var(--muted); font-size: 12px; min-height: 18px; }
+.download-options label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: .92em; cursor: pointer; }
+.download-state { color: var(--muted); font-size: .92em; min-height: 18px; }
 .auth-required, .download-unavailable { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.auth-required strong, .download-unavailable strong { font-size: 13px; }
-.auth-required span, .download-unavailable span { color: var(--muted); font-size: 12px; }
-.auth-actions { display: flex; gap: 8px; margin-top: 4px; }
-.auth-detail { color: var(--muted); font-size: 11px; word-break: break-word; }
+.auth-required strong, .download-unavailable strong { font-size: 1em; }
+.auth-required span, .download-unavailable span { color: var(--muted); font-size: .92em; }
+.auth-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.auth-detail { color: var(--muted); font-size: .85em; word-break: break-word; }
 .download-row { margin-bottom: 10px; }
 
 /* Card checkbox focus ring — the input itself is visually hidden but still
@@ -1382,7 +1886,7 @@ body.selection-mode .card-select {
     border: 1px solid #2e6b46;
     border-radius: 999px;
     background: #14291d;
-    font-size: 9px;
+    font-size: .7em;
     font-weight: 700;
     letter-spacing: 1px;
     white-space: nowrap;
@@ -1468,7 +1972,7 @@ body.selection-mode .card-select {
    wide, falling back to a single column in a narrow window. */
 .page-video-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(180px, 26vw, 236px)), 1fr));
     gap: 8px;
     max-height: 46dvh;
     overflow-y: auto;
@@ -1517,8 +2021,9 @@ body.selection-mode .card-select {
 
 .page-video-thumb {
     display: grid;
-    width: 56px;
-    height: 32px;
+    width: clamp(42px, 12vw, 56px);
+    height: auto;
+    aspect-ratio: 16 / 9;
     overflow: hidden;
     place-items: center;
     border-radius: 5px;
@@ -1541,20 +2046,20 @@ body.selection-mode .card-select {
 .page-video-title {
     overflow: hidden;
     color: var(--ink);
-    font: 600 12px/1.3 'Space Grotesk', sans-serif;
+    font: 600 .92em / 1.3 'Space Grotesk', sans-serif;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .page-video-meta {
     color: var(--muted);
-    font-size: 10px;
+    font-size: .77em;
 }
 
 .page-video-url {
     overflow: hidden;
     color: #6f7679;
-    font-size: 10px;
+    font-size: .77em;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1621,7 +2126,64 @@ body.selection-mode .card-select {
 
 /* Recommendations */
 .rec-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
-.rec-chip { padding: 6px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--ink); font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-chip { padding: 6px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--ink); font-size: .85em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rec-chip:hover { border-color: #62d391; }
 .rec-row { margin-bottom: 8px; }
-.rec-why { color: var(--muted); font-size: 11px; }
+.rec-why { color: var(--muted); font-size: .85em; }
+
+/* ---------------------------------------------------------------------------
+ * Final responsive guarantees
+ *
+ * The rules above make every *row* wrap. These are the last-resort guards for
+ * the two remaining ways a page can still end up with a horizontal scrollbar at
+ * an awkward width:
+ *   1. a grid track that refuses to shrink below its content
+ *   2. a replaced element (image) wider than its box
+ * ------------------------------------------------------------------------- */
+
+/* `min-width: 0` is what actually allows a flex/grid item to shrink below its
+   intrinsic content width; without it `min-width: auto` wins and the item
+   overflows. Applied to the containers whose children are user text. */
+.toolbar,
+.toolbar-actions,
+.card-content,
+.card-actions,
+.card-meta,
+.search-row,
+.source-picker,
+.source-toggle,
+.bulk-actions,
+.page-videos-head,
+.page-videos-foot,
+.page-videos-buttons,
+.modal-actions,
+.confirm-modal>div,
+.view-nav,
+.topbar,
+.header-actions,
+.settings-actions,
+.auth-actions,
+.download-options {
+    min-width: 0;
+}
+
+/* A very narrow popup (or 200% zoom on a small window) drops the search hint and
+   the label text, keeping every control itself on screen. */
+@media (max-width: 260px) {
+    .search-row kbd {
+        display: none;
+    }
+
+    .source-toggle-count {
+        display: none;
+    }
+}
+
+/* A wide desktop gets a denser grid than the popup does, purely because there is
+   more room — the column count is still decided by `auto-fill`, not by this. */
+@media (min-width: 1500px) {
+    .gallery {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+    }
+}
+

@@ -1,7 +1,9 @@
 import * as storage from './js/storage.js';
 import { detectPlatform, escapeHtml, fetchVideoMetadata, formatDuration, placeholderThumbnail, sourceFor, thumbnailFor } from './js/utils.js';
-import { filterVideos } from './js/search.js';
-import { renderGallery } from './js/gallery.js';
+import { filterVideos, suggestVideos } from './js/search.js';
+import { clearNewBadge, renderGallery } from './js/gallery.js';
+import { createSourceMenu } from './js/sources.js';
+import { isViewed, markViewed } from './js/viewed.js';
 import { showDetails, showPlayer, confirmDelete } from './js/modal.js';
 import { adaptersFor, platforms } from './js/platforms/index.js';
 import { buildSections } from './js/personalization/recommendationEngine.js';
@@ -28,7 +30,23 @@ const SELECTION_MODES = {
 const $ = selector => document.querySelector(selector);
 const gallery = $('#gallery');
 function toast(message) { const element = $('#toast'); element.textContent = `✓  ${message}`; element.classList.add('show'); setTimeout(() => element.classList.remove('show'), 2600); }
-function openVideo(video) { track('opened', video); showPlayer(video, $('#modal-root'), { download: doDownload }); }
+/**
+ * The single "user opened a video" entry point.
+ *
+ * Opening is what marks a video viewed, so this is the only place the New badge
+ * is cleared — and the only place `markViewed` is called at all. Merely seeing a
+ * video in the gallery or in search results never gets here, so an unopened video
+ * stays New until it is genuinely played. The record is written to local storage
+ * (see js/viewed.js), so it survives the popup closing and the browser reloading.
+ */
+function openVideo(video) {
+  track('opened', video);
+  markViewed(video.id);
+  // Drop the badge on this card right away rather than waiting for a re-render.
+  clearNewBadge(gallery, video.id);
+  showPlayer(video, $('#modal-root'), { download: doDownload });
+}
+
 async function doDownload(video) {
   const result = await download(video);
   if (result.status === 'downloaded') toast(`Download started (${result.provider || 'direct'})`);
@@ -303,8 +321,21 @@ async function showSaveLinkForm(tabMetadata = null) {
     }
   };
 }
+/**
+ * The library narrowed by the source and collection filters, before search.
+ *
+ * Both the gallery and the autocomplete read from this, so a suggestion can only
+ * ever offer a video that the current source/collection filter would show — the
+ * suggestion list is not a way around the filters.
+ */
+function filteredLibrary() {
+  return state.videos.filter(
+    video => (!state.collection || video.collections?.includes(state.collection)) && (!state.source || sourceFor(video.url) === state.source),
+  );
+}
 function render() {
-  const visible = filterVideos([...state.videos].filter(video => (!state.collection || video.collections?.includes(state.collection)) && (!state.source || sourceFor(video.url) === state.source)), state.query, state.view, state.sort);
+  const visible = filterVideos(filteredLibrary(), state.query, state.view, state.sort);
+
   renderSources();
   $('#video-count').textContent = state.videos.length; $('#favorite-count').textContent = state.videos.filter(video => video.favorite).length; $('#result-count').textContent = `${visible.length} ${visible.length === 1 ? 'video' : 'videos'}`; $('#view-label').textContent = state.view === 'favorites' ? 'FAVORITES' : 'YOUR LIBRARY';
   // The bulk-action row only makes sense over a grid of cards, so the views that
@@ -317,6 +348,10 @@ function render() {
   renderGallery(gallery, visible, {
     hasSearch: Boolean(state.query),
     open: openVideo,
+    // A video with no view record has never been opened, so it is New. Reading
+    // the store here (rather than caching a second copy) keeps the badge correct
+    // for videos saved in another tab or restored from a backup.
+    isNew: video => !isViewed(video.id),
 
     select: (video, checked, card) => {
       recordSelection(video);
@@ -482,14 +517,25 @@ function wireApiSettings() {
   };
 }
 async function renderSettings() { const preferences = getPreferences(); gallery.innerHTML = `<section class="settings-panel"><span class="eyebrow">BACKEND</span><h2>Media Collector server</h2><p class="settings-hint">Videos and collections live on your Media Collector server, not in this browser profile.</p><label for="api-base-url">Server URL</label><input id="api-base-url" type="url" placeholder="http://localhost:8080"><div class="settings-actions"><button id="api-save" class="primary-button" type="button">Save and test</button><span id="api-result" class="settings-result" role="status"></span></div><hr><span class="eyebrow">PREFERENCES</span><h2>Personalization</h2>${[['enabled', 'Personalize recommendations'], ['recommendationsEnabled', 'Enable recommendations'], ['trendingEnabled', 'Enable trending content'], ['trackSaved', 'Track saved videos'], ['trackFavorites', 'Track favorites'], ['trackViewing', 'Track viewing interactions']].map(([key, label]) => `<label><input type="checkbox" data-pref="${key}" ${preferences[key] !== false ? 'checked' : ''}>${label}</label>`).join('')}<h3>Platform preferences</h3>${platforms.map(platform => `<label><input type="checkbox" data-platform-pref="${platform}" ${(preferences.platforms || {})[platform] !== false ? 'checked' : ''}>${platform}</label>`).join('')}<button id="clear-personalization" class="danger-button" type="button">Clear Recommendation History</button><button id="reset-personalization" class="danger-button" type="button">Reset Personalization</button></section>`; gallery.querySelectorAll('[data-pref]').forEach(input => input.onchange = () => setPreferences({ [input.dataset.pref]: input.checked })); gallery.querySelectorAll('[data-platform-pref]').forEach(input => input.onchange = () => setPreferences({ platforms: { ...(getPreferences().platforms || {}), [input.dataset.platformPref]: input.checked } })); $('#clear-personalization').onclick = () => { if (window.confirm('Clear recommendation history?')) { clearPersonalization(); toast('Recommendation history cleared'); } }; $('#reset-personalization').onclick = async () => { if (window.confirm('Reset all personalization?')) { await resetPersonalization(); renderSettings(); toast('Personalization reset'); } }; wireApiSettings(); }
-function renderSources() {
-  const counts = new Map();
-  state.videos.forEach(video => { const source = sourceFor(video.url); counts.set(source, (counts.get(source) || 0) + 1); });
-  $('#source-list').innerHTML = [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([source, count]) => `<button class="source-bookmark ${state.source === source ? 'selected' : ''}" data-source="${source}">${source}${authenticated(source) ? '<span class="auth-tick" title="Signed in">✓</span>' : ''}<b>${count}</b></button>`).join('');
-  $('#clear-source').hidden = !state.source;
-  $('#source-list').querySelectorAll('[data-source]').forEach(button => button.onclick = () => { state.source = state.source === button.dataset.source ? '' : button.dataset.source; render(); });
-  $('#clear-source').onclick = () => { state.source = ''; render(); };
-}
+/**
+ * The source filter, as a dropdown.
+ *
+ * The widget owns its open/close and keyboard behaviour (js/sources.js); the
+ * only state it does not own is the selected source, which stays in the popup's
+ * existing `state.source` string so the filter in `render()` is unchanged.
+ */
+const sourceMenu = createSourceMenu({
+  toggle: $('#source-toggle'),
+  menu: $('#source-menu'),
+  label: $('#source-toggle-label'),
+  count: $('#source-toggle-count'),
+  icon: $('#source-toggle-icon'),
+  clearButton: $('#clear-source'),
+  isAuthenticated: authenticated,
+  onSelect: source => { state.source = source; render(); }
+});
+function renderSources() { sourceMenu.refresh(state.videos, state.source); }
+
 async function moveSelected() {
   const collections = await storage.getCollections();
   const target = window.prompt(`Move ${selectedVideos.size} video(s) to which folder?\nAvailable: ${collections.join(', ')}`);
@@ -695,7 +741,97 @@ async function saveCurrentVideo() {
   await showSaveLinkForm(tabMetadata);
 }
 document.querySelectorAll('.nav-item').forEach(button => button.onclick = () => { state.view = button.dataset.view; document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item === button)); render(); });
-$('#search-input').oninput = event => { state.query = event.target.value; render(); }; $('#sort-select').onchange = event => { state.sort = event.target.value; render(); }; $('#save-button').onclick = saveCurrentVideo;
+// ---------------------------------------------------------------------------
+// Search
+//
+// The query itself is unchanged: `state.query` is still what `filterVideos`
+// matches, so search still composes with the source filter, the collection
+// filter, the view and the sort. The suggestions are purely additive — picking
+// one just puts its title into the same input.
+//
+// Suggestions come from `state.videos`, which is already fully loaded, so there
+// is no request and no external search engine involved.
+// ---------------------------------------------------------------------------
+const searchInput = $('#search-input');
+const suggestionList = $('#search-suggestions');
+let suggestions = [];
+let suggestionIndex = -1;
+
+/** Rebuilds the suggestion list for the current query. */
+function renderSuggestions() {
+  suggestions = suggestVideos(filteredLibrary(), state.query, 8);
+  suggestionIndex = suggestions.length ? 0 : -1;
+  if (!state.query.trim() || !suggestions.length) {
+    // An empty query has nothing to suggest. A query with no matches says so
+    // instead of showing a list the user cannot act on.
+    suggestionList.innerHTML = state.query.trim() ? '<p class="search-suggestions-empty">No saved video matches that yet.</p>' : '';
+    suggestionList.hidden = !state.query.trim();
+    searchInput.setAttribute('aria-expanded', String(Boolean(state.query.trim())));
+    return;
+  }
+  suggestionList.innerHTML = suggestions
+    .map((video, index) => `<button type="button" role="option" class="search-suggestion${index === suggestionIndex ? ' is-active' : ''}" aria-selected="${index === suggestionIndex}" id="search-suggestion-${index}" data-suggestion="${index}"><span class="search-suggestion-title">${escapeHtml(video.title || 'Untitled video')}</span><span class="search-suggestion-meta">${escapeHtml(video.platform || '')}</span></button>`)
+    .join('');
+  suggestionList.hidden = false;
+  searchInput.setAttribute('aria-expanded', 'true');
+  searchInput.setAttribute('aria-activedescendant', `search-suggestion-${suggestionIndex}`);
+}
+
+function hideSuggestions() {
+  suggestionList.hidden = true;
+  suggestionList.innerHTML = '';
+  searchInput.setAttribute('aria-expanded', 'false');
+  searchInput.removeAttribute('aria-activedescendant');
+  suggestionIndex = -1;
+}
+
+function highlightSuggestion(index) {
+  if (!suggestions.length) return;
+  suggestionIndex = (index + suggestions.length) % suggestions.length;
+  suggestionList.querySelectorAll('.search-suggestion').forEach((button, position) => {
+    const active = position === suggestionIndex;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  searchInput.setAttribute('aria-activedescendant', `search-suggestion-${suggestionIndex}`);
+  suggestionList.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Fills the input with a suggestion's title and re-filters through it. */
+function chooseSuggestion(index) {
+  const video = suggestions[index];
+  if (!video) return;
+  searchInput.value = video.title || '';
+  state.query = searchInput.value;
+  hideSuggestions();
+  render();
+}
+
+searchInput.addEventListener('input', event => { state.query = event.target.value; render(); renderSuggestions(); });
+searchInput.addEventListener('focus', () => { if (state.query.trim()) renderSuggestions(); });
+searchInput.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { hideSuggestions(); return; }
+  if (!suggestions.length || suggestionList.hidden) return;
+  if (event.key === 'ArrowDown') { event.preventDefault(); highlightSuggestion(suggestionIndex + 1); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); highlightSuggestion(suggestionIndex - 1); }
+  else if (event.key === 'Enter') { event.preventDefault(); chooseSuggestion(suggestionIndex); }
+});
+// `pointerdown` fires before the input's `blur`, so the click is not lost to the
+// list disappearing underneath it.
+suggestionList.addEventListener('pointerdown', event => {
+  const button = event.target.closest('[data-suggestion]');
+  if (!button) return;
+  event.preventDefault();
+  chooseSuggestion(Number(button.dataset.suggestion));
+});
+document.addEventListener('pointerdown', event => {
+  if (suggestionList.hidden) return;
+  if (searchInput.contains(event.target) || suggestionList.contains(event.target)) return;
+  hideSuggestions();
+});
+
+$('#sort-select').onchange = event => { state.sort = event.target.value; render(); };
+$('#save-button').onclick = saveCurrentVideo;
 $('#select-mode').onclick = toggleSelectionMode; $('#clear-selection').onclick = exitSelectionMode; $('#bulk-select-all').onclick = selectAllVisible; $('#bulk-move').onclick = moveSelected; $('#bulk-favorite').onclick = favoriteSelected; $('#bulk-share').onclick = shareSelected; $('#bulk-delete').onclick = deleteSelected;
 // Each of these entry points is what puts the gallery into the matching mode and
 // makes the card checkboxes appear.
@@ -720,7 +856,7 @@ $('#page-video-list').addEventListener('error', event => {
 // therefore goes on the document element too, or overscroll shows the dark canvas.
 $('#theme-toggle').onclick = () => { const light = document.body.classList.toggle('light-theme'); document.documentElement.classList.toggle('light-theme', light); localStorage.setItem('videovault-theme', light ? 'light' : 'dark'); };
 if (localStorage.getItem('videovault-theme') === 'light') { document.body.classList.add('light-theme'); document.documentElement.classList.add('light-theme'); }
-document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement.tagName !== 'INPUT') { event.preventDefault(); $('#search-input').focus(); } if (event.key === 'Escape') { if ($('#modal-root').innerHTML) $('#modal-root').innerHTML = ''; else if (state.selectionMode) exitSelectionMode(); } });
+document.addEventListener('keydown', event => { const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName); if (event.key === '/' && !typing) { event.preventDefault(); $('#search-input').focus(); } if (event.key === 'Escape') { if ($('#modal-root').innerHTML) $('#modal-root').innerHTML = ''; else if (sourceMenu.isOpen()) sourceMenu.close(); else if (!suggestionList.hidden) hideSuggestions(); else if (state.selectionMode) exitSelectionMode(); } });
 try { if (typeof chrome !== 'undefined' && chrome.runtime?.sendNativeMessage && !window['videovault-ytdlp-autowire']) { window['videovault-ytdlp-autowire'] = true; setYtDlpBridge(createNativeYtDlpBridge()); } } catch { /* yt-dlp stays disabled */ }
 // Print the backend this popup will talk to. Loading the library right after
 // makes the very first console line a complete "where am I pointing" answer.

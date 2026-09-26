@@ -22,13 +22,19 @@
           aria-label="Toggle theme">☼</button><button class="icon-button" id="settings-button" title="Settings"
           aria-label="Settings">⚙</button></div>
     </header>
-    <section class="search-row" aria-label="Search saved videos"><span class="search-icon"
-        aria-hidden="true">⌕</span><input id="search-input" type="search" placeholder="Search saved videos..."
-        autocomplete="off" /><kbd>/</kbd></section>
-    <section class="source-bookmarks" aria-label="Video sources">
-      <div class="source-heading"><span class="eyebrow">SOURCES</span><button id="clear-source" class="clear-source"
-          type="button" hidden>Clear</button></div>
-      <div id="source-list" class="source-list"></div>
+    <section class="search-block" aria-label="Search saved videos"><div class="search-row"><span
+            class="search-icon" aria-hidden="true">⌕</span><input id="search-input" type="search"
+            placeholder="Search saved videos..." autocomplete="off" role="combobox" aria-expanded="false"
+            aria-controls="search-suggestions" aria-autocomplete="list" /><kbd>/</kbd></div>
+      <div id="search-suggestions" class="search-suggestions" role="listbox" aria-label="Matching saved videos" hidden></div>
+    </section>
+    <section class="source-picker" aria-label="Video sources">
+      <button id="source-toggle" class="source-toggle" type="button" aria-haspopup="listbox" aria-expanded="false"
+        aria-controls="source-menu"><span class="source-toggle-icon" id="source-toggle-icon" aria-hidden="true"></span><span
+          class="source-toggle-label" id="source-toggle-label">All Sources</span><span class="source-toggle-count"
+          id="source-toggle-count">0</span><span class="source-caret" aria-hidden="true"></span></button>
+      <button id="clear-source" class="clear-source" type="button" hidden>Clear</button>
+      <div id="source-menu" class="source-menu" role="listbox" aria-label="Sources" hidden></div>
     </section>
     <section id="page-videos" class="page-videos" hidden aria-label="Videos found on this page">
       <div class="page-videos-head">
@@ -65,10 +71,10 @@
         data-view="collections">Collections</button><button class="nav-item" data-view="settings">Settings</button>
     </nav>
     <section class="toolbar">
-      <div><span class="eyebrow" id="view-label">YOUR LIBRARY</span><span class="result-count" id="result-count"></span>
-      </div>
+      <div class="toolbar-label"><span class="eyebrow" id="view-label">YOUR LIBRARY</span><span class="result-count"
+          id="result-count"></span></div>
       <div class="toolbar-actions"><button id="select-mode" class="select-mode" type="button">Select</button><select
-          id="sort-select" aria-label="Sort videos">
+          id="sort-select" aria-label="Sort videos" title="Sort videos">
           <option value="newest">Newest</option>
           <option value="oldest">Oldest</option>
           <option value="az">A-Z</option>
@@ -76,7 +82,7 @@
         </select></div>
     </section>
     <section id="gallery" class="gallery" aria-live="polite"></section>
-    <button id="save-button" class="save-button"><span>＋</span> Save Current Video</button>
+    <button id="save-button" class="save-button"><span>＋</span> Find Video</button>
   </main>
   <div id="toast" class="toast" role="status"></div>
   <div id="api-status" class="api-status" role="status"></div>
