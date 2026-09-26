@@ -7,6 +7,8 @@ import media.collector.video.dto.PageResponse;
 import media.collector.video.dto.UpdateVideoRequest;
 import media.collector.video.dto.VideoResponse;
 import media.collector.video.service.VideoService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -24,10 +26,16 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * HTTP surface for the video library. Request/response shaping only — all
  * business rules live in {@link VideoService}.
+ *
+ * <p>Writes a short {@code [CONTROLLER]} line per operation so the terminal
+ * shows which call is being served. Only identifiers and counts are logged —
+ * never a URL, a title or a request body, since those are user content.
  */
 @RestController
 @RequestMapping("/api/videos")
 public class VideoController {
+
+    private static final Logger log = LoggerFactory.getLogger("CONTROLLER");
 
     private final VideoService videos;
 
@@ -38,7 +46,10 @@ public class VideoController {
     /** Every saved video, newest first. */
     @GetMapping
     public List<VideoResponse> getVideos() {
-        return videos.findAll();
+        log.info("[CONTROLLER] Fetching videos");
+        List<VideoResponse> found = videos.findAll();
+        log.info("[CONTROLLER] Returning {} videos", found.size());
+        return found;
     }
 
     /**
@@ -72,7 +83,11 @@ public class VideoController {
 
     @PostMapping
     public ResponseEntity<VideoResponse> saveVideo(@Valid @RequestBody CreateVideoRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(videos.create(request));
+        log.info("[CONTROLLER] Request received for POST /api/videos");
+        log.info("[CONTROLLER] Creating video");
+        VideoResponse created = videos.create(request);
+        log.info("[CONTROLLER] Video created successfully - ID: {}", created.id());
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PatchMapping("/{id}")

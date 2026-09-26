@@ -14,6 +14,8 @@ import media.collector.video.dto.UpdateVideoRequest;
 import media.collector.video.dto.VideoResponse;
 import media.collector.video.entity.Video;
 import media.collector.video.repository.VideoRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,10 +29,25 @@ import org.springframework.transaction.annotation.Transactional;
  * every method returns a {@link VideoResponse} produced inside the transaction,
  * which is also what guarantees the lazily loaded collection membership is
  * initialised before serialisation.
+ *
+ * <p>Two loggers narrate the save path so a single request reads top to bottom
+ * in the terminal: {@code [SERVICE]} for the business steps and
+ * {@code [DATABASE]} for the repository calls that back them. The database
+ * lines live here rather than in a repository decorator because
+ * {@link VideoRepository} is a Spring Data interface - decorating it would mean
+ * re-implementing every generated query, which is exactly the duplication this
+ * codebase avoids.
+ *
+ * <p>No media URL or title is ever written to the log: only record counts and
+ * generated identifiers.
  */
 @Service
 @Transactional(readOnly = true)
 public class VideoService {
+
+    private static final Logger log = LoggerFactory.getLogger("SERVICE");
+
+    private static final Logger databaseLog = LoggerFactory.getLogger("DATABASE");
 
     /** Upper bound on page size so a client cannot ask for the whole table. */
     private static final int MAX_PAGE_SIZE = 200;
@@ -43,26 +60,40 @@ public class VideoService {
 
     /** Newest first, every saved video. Prefer {@link #search} for large libraries. */
     public List<VideoResponse> findAll() {
-        return videos.findAllByOrderBySavedAtDesc().stream().map(VideoResponse::from).toList();
+        log.info("[SERVICE] Fetching all videos");
+        databaseLog.info("[DATABASE] Querying Video records");
+        List<Video> found = videos.findAllByOrderBySavedAtDesc();
+        databaseLog.info("[DATABASE] Query completed - records: {}", found.size());
+        List<VideoResponse> responses = found.stream().map(VideoResponse::from).toList();
+        log.info("[SERVICE] Retrieved {} videos", responses.size());
+        return responses;
     }
 
     public VideoResponse findById(String id) {
+        log.info("[SERVICE] Starting getVideo - ID: {}", id);
         return VideoResponse.from(require(id));
     }
 
     @Transactional
     public VideoResponse create(CreateVideoRequest request) {
+        log.info("[SERVICE] Starting createVideo");
         String url = request.url().trim();
         // Duplicate detection lives here rather than in the client: the extension
         // can be offline or stale, and every write must pass through this check.
         // A duplicate answers 409 with the stored record attached, so the caller
         // can offer "update instead" without a second round trip.
+        databaseLog.info("[DATABASE] Checking for an existing Video with the same URL");
         VideoResponse existing = videos.findFirstByUrl(url)
                 .map(VideoResponse::from)
                 .orElse(null);
         if (existing != null) {
+            log.info("[SERVICE] Duplicate video rejected - already stored as ID: {}", existing.id());
             throw new DuplicateVideoException("This video is already saved: " + existing.title(), existing);
         }
+        // Bean Validation has already rejected a blank/oversized field with a
+        // 400, so reaching this point means the payload is structurally sound.
+        log.info("[SERVICE] Video URL validated");
+        log.info("[SERVICE] Saving video");
         Video video = new Video(
                 UUID.randomUUID().toString(),
                 request.title().trim(),
@@ -72,7 +103,11 @@ public class VideoService {
                 Instant.now(),
                 false,
                 request.collections());
-        return VideoResponse.from(videos.save(video));
+        databaseLog.info("[DATABASE] Saving Video entity");
+        VideoResponse saved = VideoResponse.from(videos.save(video));
+        databaseLog.info("[DATABASE] INSERT completed - ID: {}", saved.id());
+        log.info("[SERVICE] Video saved - ID: {}", saved.id());
+        return saved;
     }
 
     /** Applies a partial update; {@code null} fields on the request are left untouched. */
@@ -126,9 +161,13 @@ public class VideoService {
     public PageResponse<VideoResponse> search(String query, String platform, Boolean favorite,
             String collection, Pageable pageable) {
         Pageable safePageable = clamp(pageable);
+        log.info("[SERVICE] Starting search - page: {}, size: {}", safePageable.getPageNumber(), safePageable.getPageSize());
+        databaseLog.info("[DATABASE] Querying Video identifiers for the requested page");
         Page<String> ids = videos.searchIds(likePattern(query), blankToNull(platform), favorite,
                 blankToNull(collection), safePageable);
         if (ids.isEmpty()) {
+            databaseLog.info("[DATABASE] Query completed - records: 0");
+            log.info("[SERVICE] Retrieved 0 videos");
             return PageResponse.from(Page.empty(safePageable));
         }
 
@@ -136,12 +175,14 @@ public class VideoService {
         for (Video video : videos.findAllByIdIn(ids.getContent())) {
             byId.put(video.getId(), video);
         }
+        databaseLog.info("[DATABASE] Query completed - records: {}", byId.size());
         // Restore the page's sort order: findAllByIdIn gives no ordering guarantee.
         List<VideoResponse> content = ids.getContent().stream()
                 .map(byId::get)
                 .filter(Objects::nonNull)
                 .map(VideoResponse::from)
                 .toList();
+        log.info("[SERVICE] Retrieved {} videos ({} total matching)", content.size(), ids.getTotalElements());
 
         return new PageResponse<>(
                 content,

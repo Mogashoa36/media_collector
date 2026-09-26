@@ -1,56 +1,110 @@
 # VideoVault
 
-VideoVault is a Manifest V3 Chrome extension for saving and organizing videos. It is backend-free: videos and collections persist in `chrome.storage.local`. Opening `popup.html` outside Chrome falls back to `localStorage` and seeds four realistic examples for preview.
+VideoVault is a Manifest V3 Chrome/Brave extension for saving and organizing videos. It is **backend-backed**: videos and collections live in PostgreSQL through the Media Collector Spring Boot API, not in the browser. The Angular preview on <http://localhost:8081/> loads this exact UI in an iframe, so both share one code path and one API client.
 
 ## Load in Chrome
 
-1. Open `chrome://extensions`.
+1. Open `chrome://extensions` (or `brave://extensions`).
 2. Enable **Developer mode** in the top-right corner.
 3. Select **Load unpacked**, then choose this `video-vault` folder.
 4. Pin VideoVault from the extensions menu and click its icon.
 
-## Test saving
+Start the backend first — see `collector/collector/README.md`. If it is not
+running, the popup still opens and says so rather than failing silently.
 
-Open a video page in the active tab, open the VideoVault popup, and click **Save Current Video**. The extension reads the active tab URL and title with `chrome.tabs.query()`, detects the platform, creates a thumbnail URL, and shows a confirmation toast. Favorites, search, sorting, details, opening, deletion, and collections work with the seeded examples immediately.
+## Save a video by link
+
+1. Click **Save Current Video** in the popup. A "Save a video link" dialog opens.
+2. Paste (or keep the auto-filled) media/video URL. The title field is optional.
+3. Click **Save video**. The button shows `Saving…` and cannot be double-submitted.
+
+What happens, in order:
+
+```text
+VideoVault JS validates the URL
+  → js/api.js   POST http://localhost:8080/api/videos
+  → Spring Boot controller → service → repository
+  → PostgreSQL INSERT (videos)
+  → 201 Created with the generated id
+  → the library refreshes and the new card appears
+```
+
+The URL is saved as a record together with the metadata extracted for it. **The
+video file itself is not downloaded** — this is "save the link", not "download
+the media". Downloading is a separate, explicit action on the saved card.
+
+Validation and failure behaviour:
+
+| Situation | Result |
+| --- | --- |
+| Empty URL | Blocked in the dialog; no request is sent |
+| Malformed URL | Blocked by the `type="url"` input; backend re-validates anyway |
+| URL already saved | `409`; the popup offers to update the stored record |
+| Backend unreachable | Clear connection error; the save is queued locally and replayed when the backend returns |
+| Backend rejects input | `400`; the field-level message is shown under the input |
 
 ## Storage
 
-Saved items use the `videovault_videos` key and collections use `videovault_collections` in `chrome.storage.local`. Inspect them in popup DevTools under **Application > Storage > Extension storage**.
+The server is the source of truth. `chrome.storage.local` holds only:
 
-## Backend
+- `videovault_pending_saves` — saves that could not reach the backend
+- `videovault_remote_cache` — last successful response, for instant rendering
+- `videovault_video_sidecars` — rich per-record fields the server does not model
+  (duration, engagement, tags, creator), merged back over the server fields
+- `videovault_api_base_url` — optional server-URL override
 
-Videos and collections are stored on the Spring Boot backend, not in the browser.
-`js/api.js` is the only module that makes HTTP calls; `js/remote.js` maps the
-server's records to the richer shape the UI uses; `js/storage.js` stays the
-facade the rest of the extension already calls.
-
-The server URL is configurable in one place:
-
-- default: `http://localhost:8080` (`DEFAULT_API_BASE_URL` in `js/config.js`)
-- override: Settings -> Media Collector server, saved to extension storage
-
-`chrome.storage.local` still holds the offline save queue and a cached snapshot
-used to render instantly, but it is no longer the database: records live in
-PostgreSQL, so clearing browser data or reinstalling the extension does not lose
-them. A save made while the backend is unreachable is queued and replayed
-automatically once it returns; the popup reports it as pending rather than
-claiming success.
-
-Saves are rejected as duplicates by the server (`409`), which compares the video
-URL. The popup offers to update the stored record instead of creating a second
-one.
+Clearing browser data or reinstalling the extension does not lose saved videos:
+they are in PostgreSQL.
 
 ### Backend URL and CORS
 
-The backend must allow the extension origin:
+The backend URL is configurable in one place — `js/config.js`:
+
+- default: `http://localhost:8080` (`DEFAULT_API_BASE_URL`)
+- runtime override: Settings -> Media Collector server, saved to extension
+  storage under `videovault_api_base_url`
+- build-time override: `globalThis.VIDEOVAULT_API_BASE_URL`
+
+`js/api.js` is the only module that calls `fetch()` against the backend, so this
+is the only place the URL has to be changed.
+
+The backend must allow the extension origin. Its default already does:
 
 ```bash
-CORS_ALLOWED_ORIGINS=http://localhost:8081,chrome-extension://*
+CORS_ALLOWED_ORIGINS=http://localhost:8081,http://127.0.0.1:8081,chrome-extension://*
 ```
 
+The `chrome-extension://*` scheme is pinned rather than a specific id because the
+extension id is assigned by the browser at install time.
+
 No manifest change is needed: `host_permissions` is already `<all_urls>` for
-metadata extraction, which covers the API host.
-Keep `js/storage.js` as the UI-facing contract and replace its read/write implementations with `fetch()` calls to endpoints such as `GET /api/videos`, `POST /api/videos`, `PATCH /api/videos/{id}`, and `DELETE /api/videos/{id}`. Add the API origin to `host_permissions`, configure CORS in Spring Boot, and preserve the current video object shape so the gallery and modal modules remain unchanged. A sync/auth layer can reconcile local drafts with the server.
+metadata extraction, which covers the API host. No permission was added for the
+backend call.
+
+### Endpoints used
+
+| Call | Endpoint |
+| --- | --- |
+| List library | `GET /api/videos/search?size=200` |
+| Read one | `GET /api/videos/{id}` |
+| Save by link | `POST /api/videos` |
+| Update | `PATCH /api/videos/{id}` |
+| Toggle favourite | `PATCH /api/videos/{id}/favorite` |
+| Delete | `DELETE /api/videos/{id}` |
+| Collections | `GET`/`POST`/`DELETE /api/collections` |
+
+### Console logging
+
+`js/log.js` prefixes every line with `[VideoVault]`, so filtering the DevTools
+console on `VideoVault` shows the whole save: button click, URL, the `POST`,
+the status, the returned id, the library refresh and the new count. Failures
+log the HTTP status and the reason. No token or credential is ever logged.
+
+### Saving a link vs. downloading media
+
+Saving records the URL and its metadata. It does **not** download the file.
+Downloading is a separate, explicit action (see below) and is never triggered by
+saving.
 
 ## Metadata extraction
 

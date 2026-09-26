@@ -10,6 +10,7 @@
 // `message`, but no stack trace, SQL or exception class name is ever displayed.
 
 import { getApiBaseUrl } from './config.js';
+import { vvLog, vvWarn, vvError } from './log.js';
 
 const DEFAULT_TIMEOUT_MS = 10000;
 
@@ -46,6 +47,18 @@ function kindForStatus(status) {
   if (status === 409) return ERROR_KIND.CONFLICT;
   if (status >= 500) return ERROR_KIND.SERVER;
   return ERROR_KIND.MALFORMED;
+}
+
+/**
+ * Pulls the short, user-facing `message` out of an error body for the console.
+ *
+ * The backend's ErrorResponse is deliberately free of stack traces, SQL and
+ * exception class names, so this is safe to print. Anything unexpected falls
+ * back to the HTTP status rather than dumping an arbitrary body.
+ */
+function detail(payload) {
+  if (payload && typeof payload.message === 'string' && payload.message.trim()) return payload.message.trim();
+  return undefined;
 }
 
 /**
@@ -126,6 +139,12 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
     init.body = JSON.stringify(body);
   }
 
+  // The single choke point for backend traffic, so this is where the request
+  // and its outcome are logged. Only method + path and the status are written:
+  // the query string and the body can carry user content, and this API sends no
+  // Authorization header or cookie that could leak.
+  vvLog(`Sending ${method} ${url.pathname}`);
+
   let response;
   try {
     response = await fetch(url.toString(), init);
@@ -133,8 +152,12 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
     // AbortSignal.timeout rejects with TimeoutError; anything else here is a
     // transport failure (backend down, DNS, refused connection, CORS block).
     if (reason?.name === 'TimeoutError' || reason?.name === 'AbortError') {
+      vvWarn(`Backend response: timeout (${method} ${url.pathname})`);
       throw new ApiError(ERROR_KIND.TIMEOUT, messageFor(ERROR_KIND.TIMEOUT));
     }
+    // Most often this is the backend being down or a CORS rejection - the
+    // message names the likely cause instead of showing the browser's text.
+    vvError(`Backend unreachable (${method} ${url.pathname})`, reason?.message ?? reason);
     throw new ApiError(ERROR_KIND.NETWORK, messageFor(ERROR_KIND.NETWORK));
   }
 
@@ -142,11 +165,15 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
 
   if (!response.ok) {
     const kind = kindForStatus(response.status);
-    throw new ApiError(kind, messageFor(kind, response.status, payload), {
+    vvError(`Backend response: ${response.status} (${kind})`, detail(payload));
+    const error = new ApiError(kind, messageFor(kind, response.status, payload), {
       status: response.status,
       violations: Array.isArray(payload?.violations) ? payload.violations : [],
     });
+    throw error;
   }
+
+  vvLog(`Backend response: ${response.status}`);
 
   if (response.status === 204) return null;
   // readBody returns null both for an empty body and for a body that is not

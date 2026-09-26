@@ -3,13 +3,16 @@
     "configurations": [
         
 
-        {
-            "name": "Ollama Server",
-            "type": "node-terminal",
-            "request": "launch",
-            "command": "ollama serve",
-            "cwd": "${workspaceFolder}"
-        },
+
+        
+
+        // {
+        //     "name": "Ollama Server",
+        //     "type": "node-terminal",
+        //     "request": "launch",
+        //     "command": "ollama serve",
+        //     "cwd": "${workspaceFolder}"
+        // },
         {
             "name": "Angular Frontend",
             "type": "node-terminal",
@@ -36,7 +39,7 @@
         {
             "name": "Start Full Stack",
             "configurations": [
-                "Ollama Server",
+                // "Ollama Server",
                 "Angular Frontend",
                 "Spring Boot Backend"
             ],

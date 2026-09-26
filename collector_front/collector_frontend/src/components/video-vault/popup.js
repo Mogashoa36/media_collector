@@ -11,6 +11,7 @@ import { track, recordSelection, events, readCountsAsync as readSelCounts } from
 import { download, getDownloadOptions, fetchSaveFromMetadata, saveFromPageUrl, openOriginal } from './js/downloads/downloadManager.js';
 import { showAuthRequired, privateContentHtml, unavailableHtml } from './js/downloads/authUi.js';
 import { createNativeYtDlpBridge, setYtDlpBridge } from './js/downloads/downloadManager.js';
+import { vvLog, vvWarn, vvError } from './js/log.js';
 
 const state = { videos: [], view: 'all', query: '', sort: 'newest', collection: '', source: '', selectionMode: false };
 const selectedVideos = new Set();
@@ -88,6 +89,12 @@ function toggleSelectionMode() { state.selectionMode = !state.selectionMode; doc
 function showApiStatus(status, ok = true) { const element = $('#api-status'); element.textContent = `API ${status}`; element.className = `api-status ${ok ? 'success' : 'error'} show`; clearTimeout(showApiStatus.timer); showApiStatus.timer = setTimeout(() => element.classList.remove('show'), 2400); }
 async function saveVideoFromLink(url, title, tabMetadata = null) {
   const normalizedUrl = url.trim();
+  // Client-side guard so an empty box never costs a round trip. The input is
+  // type="url" and required, so the browser blocks a malformed value before
+  // this runs; the backend re-validates regardless, because it cannot trust
+  // any client.
+  if (!normalizedUrl) throw new Error('Enter a video URL to save.');
+  vvLog(`URL entered: ${normalizedUrl}`);
   let parsedUrl;
   try { parsedUrl = new URL(normalizedUrl); } catch { throw new Error('Enter a valid video link.'); }
   if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('Only web links can be saved.');
@@ -137,6 +144,7 @@ async function saveVideoFromLink(url, title, tabMetadata = null) {
     // the real guard, so recover here instead of showing a bare conflict.
     if (reason?.kind === 'conflict' || reason?.kind === 'duplicate') {
       $('#save-progress').textContent = 'Already saved on the server';
+      vvWarn(`Server reported a duplicate - HTTP status: ${reason?.status ?? 409}`);
       if (!window.confirm('This video is already saved on the server. Update it instead?')) {
         throw new Error('Already saved.');
       }
@@ -153,9 +161,11 @@ async function saveVideoFromLink(url, title, tabMetadata = null) {
     throw reason;
   }
   track('saved', saved);
+  vvLog('Video saved successfully');
   await refresh();
   closeModal();
   if (queued) {
+    vvWarn('Save queued locally - the backend was unreachable, so the record is not persisted yet');
     showApiStatus('offline — saved locally', false);
     toast('Backend unreachable — saved locally, will sync when it returns');
     return;
@@ -185,16 +195,25 @@ async function showSaveLinkForm(tabMetadata = null) {
     if (tab?.url) { urlInput.value = tab.url; $('#video-title').value = tab.title || ''; }
   }
   urlInput.focus();
+  const submitButton = root.querySelector('#save-link-form button[type="submit"]');
   root.querySelector('#save-link-form').onsubmit = async event => {
     event.preventDefault();
     const error = $('#save-link-error');
     error.textContent = '';
+    // Guard against a second submit while the first is in flight. Without this
+    // a double click (or Enter held down) fires two POSTs; the second would come
+    // back 409 from the server's duplicate check and surface as a spurious
+    // "already saved" error on a save that actually succeeded.
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
+    submitButton.textContent = 'Saving…';
     try {
       await saveVideoFromLink(urlInput.value, $('#video-title').value, tabMetadata);
     } catch (reason) {
       // The form stays open so the user can correct a rejected save. ApiError
       // messages are already written to be safe to display, and the status
       // badge reflects the failure for anything that happens off this form.
+      vvError('Save failed', reason?.status ? `HTTP status: ${reason.status}` : reason?.kind, reason?.message);
       error.textContent = reason?.message || 'Could not save this video.';
       if (reason?.kind === 'network' || reason?.kind === 'timeout') {
         showApiStatus('unreachable', false);
@@ -202,6 +221,13 @@ async function showSaveLinkForm(tabMetadata = null) {
         showApiStatus('duplicate', false);
       } else {
         showApiStatus('rejected', false);
+      }
+    } finally {
+      // The modal is usually gone by now (a success closes it), so only restore
+      // the button when it is still on screen.
+      if (submitButton.isConnected) {
+        submitButton.disabled = false;
+        submitButton.textContent = 'Save video';
       }
     }
   };
@@ -371,8 +397,9 @@ async function renderCollections() {
   $('#add-collection').onclick = async () => { const name = window.prompt('Collection name'); if (name?.trim()) { await storage.createCollection(name.trim()); await renderCollections(); toast('Collection created'); } };
   gallery.querySelectorAll('[data-collection]').forEach(button => button.onclick = () => { state.collection = state.collection === button.dataset.collection ? '' : button.dataset.collection; state.view = 'all'; document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.dataset.view === 'all')); render(); });
 }
-async function refresh() { state.videos = await storage.getVideos(); render(); }
+async function refresh() { vvLog('Refreshing video list'); state.videos = await storage.getVideos(); vvLog(`Videos loaded: ${state.videos.length}`); render(); }
 async function saveCurrentVideo() {
+  vvLog('Save button clicked');
   let tabMetadata = null;
   if (typeof chrome !== 'undefined' && chrome.tabs?.query && chrome.tabs?.sendMessage) {
     try {
@@ -392,4 +419,7 @@ $('#theme-toggle').onclick = () => { document.body.classList.toggle('light-theme
 if (localStorage.getItem('videovault-theme') === 'light') document.body.classList.add('light-theme');
 document.addEventListener('keydown', event => { if (event.key === '/' && document.activeElement.tagName !== 'INPUT') { event.preventDefault(); $('#search-input').focus(); } if (event.key === 'Escape') $('#modal-root').innerHTML = ''; });
 try { if (typeof chrome !== 'undefined' && chrome.runtime?.sendNativeMessage && !window['videovault-ytdlp-autowire']) { window['videovault-ytdlp-autowire'] = true; setYtDlpBridge(createNativeYtDlpBridge()); } } catch { /* yt-dlp stays disabled */ }
+// Print the backend this popup will talk to. Loading the library right after
+// makes the very first console line a complete "where am I pointing" answer.
+storage.getApiBaseUrl().then(baseUrl => vvLog(`Backend: ${baseUrl}`)).catch(() => {});
 refresh();

@@ -17,6 +17,7 @@
 import { MOCK_VIDEOS } from './utils.js';
 import { normalizeVideo } from './entity/video.js';
 import { ApiError, ERROR_KIND, api } from './api.js';
+import { vvLog, vvWarn } from './log.js';
 
 /** Rich, server-unaware fields kept alongside each record. */
 const SIDECAR_KEY = 'videovault_video_sidecars';
@@ -177,8 +178,12 @@ export async function fetchVideos() {
     return videos;
   } catch (error) {
     if (!isRetryable(error)) throw error;
+    // Offline: the gallery still renders, but from a local snapshot rather than
+    // from PostgreSQL. Worth saying out loud, because it looks otherwise
+    // identical to a successful load.
     const cached = (await read(CACHE_KEY, null)) || [];
     const sidecars = await loadSidecars();
+    vvWarn(`Backend unreachable - rendering ${cached.length} cached video(s) instead of the server library`);
     return cached.map(video => mergeRecord(video, sidecars[video.id]));
   }
 }
@@ -199,11 +204,15 @@ export async function createVideo(record) {
   const payload = toServerPayload(record);
   try {
     const created = await api.createVideo(payload);
+    // The generated identifier comes back from PostgreSQL; logging it here is
+    // what lets a user match a console line to a row in the `videos` table.
+    vvLog(`Created video - ID: ${created.id}`);
     await saveSidecar(created.id, record);
     return { video: mergeRecord(created, toSidecar(record)), queued: false };
   } catch (error) {
     if (isRetryable(error)) {
       await enqueuePending(record);
+      vvWarn('Save queued locally - it will be replayed when the backend is reachable again');
       return { video: normalizeVideo(record), queued: true, error };
     }
     throw error;

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Console logging for local development.
+
+  Two appenders are defined on purpose:
+
+  * CONSOLE renders the standard Spring Boot line (timestamp, level, logger).
+    Everything the framework logs goes here.
+
+  * FLOW renders the bare message only. The end-to-end request trace is emitted
+    by four dedicated loggers - HTTP, CONTROLLER, SERVICE and DATABASE - which
+    already prefix every line with their own tag. Rendering the level and
+    logger name again would repeat that tag, so these loggers write straight to
+    FLOW and the trace reads as one continuous sequence:
+
+        [HTTP] POST /api/videos
+        [CONTROLLER] Creating video
+        [SERVICE] Starting createVideo
+        [DATABASE] Saving Video entity
+        [DATABASE] INSERT completed - ID: 3
+        [SERVICE] Video saved - ID: 3
+        [CONTROLLER] Video created successfully - ID: 3
+        [HTTP] Response 201 CREATED
+        [HTTP] Duration: 42 ms
+
+  The FLOW loggers are bound to the `dev` profile only (see
+  `spring.profiles.default` in application.properties). Outside `dev` the four
+  loggers have no appender of their own, so they fall through to the root
+  CONSOLE appender and render as ordinary log lines instead - the trace is
+  therefore never silently lost, it is just formatted the standard way.
+-->
+<configuration>
+	<!--
+	  The standard Spring Boot console line: time, level, logger, message, and a
+	  full stack trace when one is present. Everything the framework logs (and
+	  every logger outside the four below) goes here.
+	-->
+	<appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+		<encoder>
+			<pattern>%d{HH:mm:ss.SSS} %-5level %-40.40logger{39} : %msg%n%ex</pattern>
+			<charset>UTF-8</charset>
+		</encoder>
+	</appender>
+
+	<springProfile name="dev">
+		<!--
+		  Message-only appender for the end-to-end request trace. The four
+		  loggers below already prefix every line with their own tag, so
+		  rendering the level and logger name again would repeat that tag.
+		-->
+		<appender name="FLOW" class="ch.qos.logback.core.ConsoleAppender">
+			<encoder>
+				<pattern>%msg%n</pattern>
+				<charset>UTF-8</charset>
+			</encoder>
+		</appender>
+
+		<logger name="HTTP" level="INFO" additivity="false">
+			<appender-ref ref="FLOW"/>
+		</logger>
+		<logger name="CONTROLLER" level="INFO" additivity="false">
+			<appender-ref ref="FLOW"/>
+		</logger>
+		<logger name="SERVICE" level="INFO" additivity="false">
+			<appender-ref ref="FLOW"/>
+		</logger>
+		<logger name="DATABASE" level="INFO" additivity="false">
+			<appender-ref ref="FLOW"/>
+		</logger>
+	</springProfile>
+
+	<root level="INFO">
+		<appender-ref ref="CONSOLE"/>
+	</root>
+</configuration>

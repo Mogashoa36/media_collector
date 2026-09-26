@@ -1,11 +1,19 @@
 # Media Collector API
 
-Spring Boot 4 REST API backed by PostgreSQL. Saves videos and files them into
-named collections, with paginated search.
+Spring Boot 4 REST API backed by **native** PostgreSQL. Saves videos and files
+them into named collections, with paginated search. This is the backend the
+VideoVault extension and the Angular preview both talk to.
 
-> **Not integrated with the frontend yet.** The Angular/browser-extension
-> frontend currently persists to `chrome.storage.local` and never calls this
-> API. See [Status](#status--what-is-and-is-not-wired) below.
+> **Docker is not used and is not required.** Everything runs against the
+> PostgreSQL installation already on the machine.
+
+## Ports
+
+| Service | Port |
+| --- | --- |
+| PostgreSQL | `5432` |
+| Spring Boot (this API) | `8080` |
+| Angular preview | `8081` |
 
 ## Requirements
 
@@ -15,26 +23,40 @@ named collections, with paginated search.
 
 ## Local setup
 
-This project connects to a PostgreSQL server running directly on Windows. It
-does not use Docker.
+1. **Start PostgreSQL** so it accepts connections on `localhost:5432`.
+2. **Create the database** once (skip if it already exists):
 
-Start PostgreSQL so it is accepting connections on `localhost:5432`, then create
-the database once (skip if it already exists):
+   ```bash
+   psql -U postgres -c "CREATE DATABASE media_collector;"
+   ```
 
-```bash
-psql -U postgres -c "CREATE DATABASE media_collector;"
-```
+3. **Start the API:**
+
+   ```bash
+   ./mvnw spring-boot:run
+   ```
+
+4. **Verify** it reached PostgreSQL — the first lines of the log are the proof:
+
+   ```
+   [DATABASE] PostgreSQL connection established
+   [DATABASE] Host: localhost
+   [DATABASE] Port: 5432
+   [DATABASE] Database: media_collector
+   [DATABASE] Existing Video records: 0
+   [DATABASE] Creating development seed records
+   [DATABASE] Seed record created - ID: 3f2a...
+   [DATABASE] Seed record created - ID: 91b7...
+   [DATABASE] Development seed initialization completed - created: 2 of 2
+   ```
+
+   ```bash
+   curl http://localhost:8080/api/videos
+   ```
 
 The application defaults to: URL `jdbc:postgresql://localhost:5432/media_collector`,
-user `postgres`, password `password`, API port `8080`. Override the database
-settings with `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` — see
-[Configuration](#configuration).
-
-Run the API:
-
-```bash
-./mvnw spring-boot:run
-```
+user `postgres`, API port `8080`. Override the database settings with `DB_URL`,
+`DB_USERNAME` and `DB_PASSWORD` — see [Configuration](#configuration).
 
 The wrapper may need its executable bit restored in a fresh checkout:
 
@@ -42,26 +64,121 @@ The wrapper may need its executable bit restored in a fresh checkout:
 chmod +x mvnw
 ```
 
+### Port 8080 conflict
+
+`httpd.exe` from **EDB Postgres Enterprise Manager** (the `PEMHTTPD-x64` Windows
+service, `C:\Program Files\edb\pem\...`) ships configured to listen on **8080**,
+which collides with this API. It is *not* the database — the database is the
+separate `postgresql-x64-18` service on **5432**, and this project never talks to
+PEM.
+
+`scripts/free-port-8080.ps1` stops the service and sets it to **Manual** (not
+Disabled, and not uninstalled — restart it with `Start-Service PEMHTTPD-x64`).
+It needs an elevated PowerShell:
+
+```powershell
+# from an Administrator PowerShell, at the repository root
+.\scripts\free-port-8080.ps1
+```
+
+To undo: `Set-Service PEMHTTPD-x64 -StartupType Automatic` (or re-install EDB PEM).
+
 ## Configuration
 
 All settings have working defaults; override with environment variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `SPRING_PROFILES_ACTIVE` | *(unset → `dev`)* | Profile; anything but `dev` disables the verbose trace and seed data |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/media_collector` | JDBC URL |
 | `DB_USERNAME` | `postgres` | Database user |
-| `DB_PASSWORD` | `password` | Database password (local dev default) |
+| `DB_PASSWORD` | *(local dev default)* | Database password |
 | `DB_POOL_SIZE` | `10` | Hikari max pool size |
 | `DB_POOL_MIN_IDLE` | `2` | Hikari min idle |
 | `DDL_AUTO` | `update` | Hibernate schema strategy |
 | `PORT` | `8080` | HTTP port |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:8081` | Comma-separated allow-list, or `*` |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:8081,http://127.0.0.1:8081,chrome-extension://*` | Comma-separated allow-list, or `*` |
 | `LOG_LEVEL` | `INFO` | Root and app log level |
-| `HIBERNATE_SQL_LOG` | `OFF` | Set to a level to print SQL |
-| `HIBERNATE_FORMAT_SQL` | `false` | Pretty-print SQL |
+| `FLOW_LOG_LEVEL` | `INFO` | Level of the `[HTTP]`/`[CONTROLLER]`/`[SERVICE]`/`[DATABASE]` trace |
+| `HIBERNATE_SQL_LOG` | `OFF` (`DEBUG` in `dev`) | Level for generated SQL |
+| `HIBERNATE_BIND_LOG` | `OFF` (`TRACE` in `dev`) | Level for bound SQL parameters |
+| `HIBERNATE_FORMAT_SQL` | `false` (`true` in `dev`) | Pretty-print SQL |
 | `HIBERNATE_BATCH_SIZE` | `20` | JDBC batch size |
+| `SEED_DATA_ENABLED` | `true` in `dev` | Insert the two development seed records |
 
-In production set `DDL_AUTO=validate` and manage schema with migrations.
+In production set `DDL_AUTO=validate`, manage schema with migrations, and run
+with `SPRING_PROFILES_ACTIVE=prod` so neither the request trace nor the sample
+rows are ever activated.
+
+## Profiles
+
+| Profile | Purpose |
+| --- | --- |
+| `dev` | **Default.** Verbose `[HTTP]`/`[CONTROLLER]`/`[SERVICE]`/`[DATABASE]` trace, Hibernate SQL + bound parameters, and the two development seed records. |
+| `test` | In-memory H2 in PostgreSQL mode. Seed data is *not* active — it is bound to `dev` only. |
+| *(any other)* | Standard quiet logging, no seed data. This is what a deployment should use. |
+
+`dev` is the **default** profile (`spring.profiles.default`), so a plain
+`./mvnw spring-boot:run` gets the full trace. Set `SPRING_PROFILES_ACTIVE=prod`
+to turn it off.
+
+## Development logging
+
+With `dev` active, a single `POST /api/videos` prints one continuous trace in
+the Spring Boot terminal:
+
+```
+[HTTP] POST /api/videos
+[CONTROLLER] Request received for POST /api/videos
+[CONTROLLER] Creating video
+[SERVICE] Starting createVideo
+[DATABASE] Checking for an existing Video with the same URL
+[SERVICE] Video URL validated
+[SERVICE] Saving video
+[DATABASE] Saving Video entity
+org.hibernate.SQL   insert into videos (...) values (?,?,?,?,?,?,?)
+org.hibernate.orm.jdbc.bind  binding parameter [1] ...
+[DATABASE] INSERT completed - ID: 3f2a...
+[SERVICE] Video saved - ID: 3f2a...
+[CONTROLLER] Video created successfully - ID: 3f2a...
+[HTTP] Response 201 CREATED
+[HTTP] Duration: 42 ms
+```
+
+The four tagged loggers are separate Logback loggers (`HTTP`, `CONTROLLER`,
+`SERVICE`, `DATABASE`) wired to a message-only appender in
+`logback-spring.xml`, which is why the trace is not buried under timestamps and
+level names. Outside `dev` they fall through to the normal console pattern.
+
+**Nothing sensitive is logged.** The HTTP filter records only the method, path,
+`Origin` and status — never headers, cookies, `Authorization`, query strings or
+request bodies. The database logger prints only host, port, database name,
+counts and generated identifiers — never a password or a media URL. A
+connection failure logs the exception *type* and a diagnostic hint; the stack
+trace goes to `DEBUG`.
+
+## Development seed data
+
+On first start in `dev`, two sample rows are inserted into the existing `videos`
+table so it is immediately provable that Spring Boot is persisting to the real
+PostgreSQL instance, and so the VideoVault library is not empty:
+
+| Title | URL | Platform |
+| --- | --- | --- |
+| `Media Collector Development Seed 1` | `https://dev.example.com/media-collector/development-seed-1.mp4` | `Development` |
+| `Media Collector Development Seed 2` | `https://dev.example.com/media-collector/development-seed-2.mp4` | `Development` |
+
+`example.com` is IANA-reserved and cannot be registered, so a seed row can never
+point at real media.
+
+- **Development only** — bound to `@Profile("dev")`. A deployment never sees them.
+  `NoSeedOutsideDevProfileTest` pins this.
+- **Idempotent** — keyed on the seed URL, the same key `VideoService.create` uses
+  for duplicate detection. Restarting creates nothing; a run that died midway is
+  completed on the next start without touching the rows that succeeded.
+- **No new persistence model** — written through the existing `VideoService`, into
+  the existing `videos` table. `DevelopmentDataSeederTest` covers first run,
+  repeat runs, partial repair, and coexistence with real saved videos.
 
 ## Architecture
 
@@ -239,19 +356,32 @@ The `test` profile uses in-memory H2 in PostgreSQL compatibility mode, so
 PostgreSQL need not be running. Covers entity, service, and full HTTP layers
 (MockMvc against the real database, JPQL and exception handler).
 
+`./mvnw clean test` currently runs **51 tests, all passing**, including
+`DevelopmentDataSeederTest` (first run, repeat runs, partial repair, coexistence
+with real saved videos) and `NoSeedOutsideDevProfileTest` (the seeder is not a
+bean outside `dev`).
+
 ## Status — what is and is not wired
 
 - Backend REST API — implemented and tested.
-- Frontend — a separate Angular/browser-extension app that stores videos locally
-  and does **not** call this API. Its own README describes connecting the two as
-  future work.
+- Frontend — **wired**. The VideoVault UI, whether loaded as the browser
+  extension or through the Angular preview on `:8081`, calls this API through
+  `js/api.js` → `js/remote.js` → `js/storage.js`. The server is the source of
+  truth; `chrome.storage.local` holds only a failure queue and a render cache.
+- Saving by link (`POST /api/videos`) — works end to end, confirmed against the
+  real PostgreSQL instance.
+- Authentication — still absent, see [Security](#security).
 
 ## Troubleshooting
 
-**Port already in use** — set `PORT`, or stop the other process.
+**Port already in use** — see [Port 8080 conflict](#port-8080-conflict) above.
 
 **Database connection refused** — confirm the PostgreSQL service is running and
 listening on port 5432, then check `DB_URL` points at the right host and port.
+A wrong `DB_URL` usually fails during Hibernate's dialect resolution, before
+`DatabaseStartupLogger` runs, with a message like
+`Connection to localhost:5499 refused. Check that the hostname and port are
+correct…`. Neither message contains the password.
 
 **Password authentication failed** — the `postgres` user needs the password this
 project expects. Either set `DB_PASSWORD` to the real one, or update the
