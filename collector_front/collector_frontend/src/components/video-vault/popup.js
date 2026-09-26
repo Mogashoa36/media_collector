@@ -239,15 +239,53 @@ function render() {
   if (state.view === 'browse') return renderBrowse();
   if (state.view === 'settings') return renderSettings();
   if (state.view === 'collections') return renderCollections();
-  renderGallery(gallery, visible, { hasSearch: Boolean(state.query), open: openVideo, select: (video, checked, card) => { recordSelection(video); maybeAutoFavorite(video, checked); updateSelection(video, checked, card); }, save: saveCurrentVideo, canDownload: video => getDownloadOptions(video).supported, download: doDownload, favorite: async video => { if (!video.favorite) track('favorite', video); await storage.toggleFavorite(video.id); await refresh(); toast(video.favorite ? 'Removed from favorites' : 'Added to favorites'); }, details: video => openDetails(video), favorite: async item => { await storage.toggleFavorite(item.id); await refresh(); }, confirmDelete: item => confirmDelete(item, $('#modal-root'), () => remove(item)) }) });
+
+  renderGallery(gallery, visible, {
+    hasSearch: Boolean(state.query),
+    open: openVideo,
+
+    select: (video, checked, card) => {
+      recordSelection(video);
+      maybeAutoFavorite(video, checked);
+      updateSelection(video, checked, card);
+    },
+
+    save: saveCurrentVideo,
+    canDownload: video => getDownloadOptions(video).supported,
+    download: doDownload,
+
+    favorite: async video => {
+      if (!video.favorite) track('favorite', video);
+
+      await storage.toggleFavorite(video.id);
+      await refresh();
+
+      toast(
+        video.favorite
+          ? 'Removed from favorites'
+          : 'Added to favorites'
+      );
+    },
+
+    details: video => openDetails(video),
+
+    confirmDelete: item =>
+      confirmDelete(
+        item,
+        $('#modal-root'),
+        () => remove(item)
+      )
+  });
 }
 async function openDetails(video) {
   const prefs = getPreferences();
   const feedback = await getFeedback().catch(() => ({ dismissed: {}, liked: {} }));
   const counts = await readSelCounts().catch(() => ({}));
-  const built = buildSections({ videos: state.videos, events: events(), selectionCounts: counts, feedback,
+  const built = buildSections({
+    videos: state.videos, events: events(), selectionCounts: counts, feedback,
     preferences: { recommendationsEnabled: true, personalizationEnabled: prefs.enabled !== false, trendingEnabled: true },
-    seedVideo: video, limits: { similar: 3 } });
+    seedVideo: video, limits: { similar: 3 }
+  });
   const sec = built.sections;
   // Display-level dedupe across the modal's recommendation groups.
   const seen = new Set();
@@ -257,12 +295,14 @@ async function openDetails(video) {
     { title: 'FROM YOUR FAVORITES', items: dedupe(sec.fromFavorites.items) },
     { title: 'SIMILAR TO YOUR COLLECTIONS', items: dedupe(sec.fromCollections.items) }
   ].filter((g) => g.items.length);
-  showDetails(video, $('#modal-root'), { open: openVideo, download: doDownload,
+  showDetails(video, $('#modal-root'), {
+    open: openVideo, download: doDownload,
     dismiss: async (item) => { await dismissRecommendation(item.id || item.url, 'not-interested'); toast('Got it — fewer picks like this'); },
     similar: sec.similar.items,
     recGroups,
     openSimilar: (id) => { const target = state.videos.find(item => item.id === id); if (target) openDetails(target); },
-    favorite: async item => { if (!item.favorite) track('favorite', item); await storage.toggleFavorite(item.id); await refresh(); }, confirmDelete: item => confirmDelete(item, $('#modal-root'), () => remove(item)) });
+    favorite: async item => { if (!item.favorite) track('favorite', item); await storage.toggleFavorite(item.id); await refresh(); }, confirmDelete: item => confirmDelete(item, $('#modal-root'), () => remove(item))
+  });
 }
 function browseCard(video) { const thumbnail = typeof video.thumbnail === 'object' ? video.thumbnail : { url: video.thumbnail }; const duration = video.video?.duration; const downloadAvailable = getDownloadOptions(video).supported; return `<article class="browse-card"><img loading="lazy" src="${thumbnail.url || ''}" alt=""><div><h3>${video.title || 'Untitled video'}</h3><p>${video.platform || 'Unknown'}${duration ? ` • ${formatDuration(duration)}` : ''}</p><button data-browse-save>+ Save</button><button data-browse-dismiss title="Not interested">✕</button>${downloadAvailable ? '<button data-browse-download>Download</button>' : ''}</div></article>`; }
 let browseCache = { key: '', built: null };
@@ -270,8 +310,10 @@ async function browseSections(videos) {
   const prefs = getPreferences();
   const feedback = await getFeedback().catch(() => ({ dismissed: {}, liked: {} }));
   const counts = await readSelCounts().catch(() => ({}));
-  const built = buildSections({ videos, events: events(), selectionCounts: counts, feedback,
-    preferences: { recommendationsEnabled: prefs.recommendationsEnabled !== false, personalizationEnabled: prefs.enabled !== false, trendingEnabled: prefs.trendingEnabled !== false, platforms: prefs.platforms || {} } });
+  const built = buildSections({
+    videos, events: events(), selectionCounts: counts, feedback,
+    preferences: { recommendationsEnabled: prefs.recommendationsEnabled !== false, personalizationEnabled: prefs.enabled !== false, trendingEnabled: prefs.trendingEnabled !== false, platforms: prefs.platforms || {} }
+  });
   const sec = built.sections;
   const items = (key) => sec[key].items.map(i => i.video);
   // Display-level dedupe across recommendation sections (Recently Visited is
@@ -284,8 +326,10 @@ async function browseSections(videos) {
   const similar = dedupe(items('similar'));
   const fromFavorites = dedupe(items('fromFavorites'));
   const fromCollections = dedupe(items('fromCollections'));
-  return { built, recent: items('recentlyVisited'), forYou, recommended, similar, fromFavorites, fromCollections,
-    trendingState: sec.trending.state, platformFeed: built.platformFeed };
+  return {
+    built, recent: items('recentlyVisited'), forYou, recommended, similar, fromFavorites, fromCollections,
+    trendingState: sec.trending.state, platformFeed: built.platformFeed
+  };
 }
 // Guards against overlapping Browse renders (rapid Refresh / platform picks):
 // each render gets a token; a slower older render discards itself instead of
@@ -297,7 +341,8 @@ async function renderBrowseInner() {
   if (token !== browseRenderToken) return;
   const videos = sections.forYou; gallery.innerHTML = `<section class="browse-dashboard"><div class="browse-title"><div><span class="eyebrow">DISCOVER</span><h2>Browse</h2></div><button id="browse-refresh" class="select-mode" type="button">↻ Refresh</button></div><p class="browse-note">Choose a source or discover the public page in your active tab.</p><div class="platform-picker">${[...platforms.filter(platform => platform !== 'Facebook'), 'Other websites'].map(platform => `<button class="platform-option ${active === platform ? 'selected' : ''}" data-platform="${platform}">${platform}</button>`).join('')}</div><button id="discover-active" class="primary-button" type="button">Discover active tab</button><div data-browse-auth></div><h3>Recently Visited</h3><div class="browse-grid">${sections.recent.map(browseCard).join('') || '<p class="browse-empty">Nothing visited yet.</p>'}</div><h3>For You</h3><div class="browse-grid">${videos.map(browseCard).join('') || '<p class="browse-empty">No recommendations yet — save some videos to build your feed.</p>'}</div><h3>Recommended</h3><div class="browse-grid">${sections.recommended.map(browseCard).join('') || '<p class="browse-empty">No recommendations yet.</p>'}</div><h3>Similar Videos</h3><div class="browse-grid">${sections.similar.map(browseCard).join('') || '<p class="browse-empty">Open a saved video to see similar picks.</p>'}</div><h3>From Your Favorites</h3><div class="browse-grid">${sections.fromFavorites.map(browseCard).join('') || '<p class="browse-empty">Favorite some videos to power this section.</p>'}</div><h3>Similar to Your Collections</h3><div class="browse-grid">${sections.fromCollections.map(browseCard).join('') || '<p class="browse-empty">Add videos to a collection to see related picks.</p>'}</div><h3>Trending</h3>${sections.trendingState === 'disabled' ? '<p class="browse-empty">Trending is turned off in Settings.</p>' : sections.trendingState === 'auth-required' ? '<div data-trending-auth></div>' : '<p class="browse-empty">Trending is unavailable without an official platform feed.</p>'}</section>`; gallery.querySelectorAll('[data-platform]').forEach(button => button.onclick = () => { state.browsePlatform = button.dataset.platform === 'Other websites' ? 'Other' : button.dataset.platform; renderBrowse(); }); $('#browse-refresh').onclick = () => renderBrowse();
   const trendingSlot = gallery.querySelector('[data-trending-auth]');
-  if (trendingSlot) showAuthRequired(trendingSlot, { platform: active || 'platform', pageUrl: '', onRetry: async () => renderBrowse() }); $('#discover-active').onclick = discoverActiveTab; gallery.querySelectorAll('[data-browse-save]').forEach((button, index) => button.onclick = async () => { const duplicate = await storage.findDuplicate(videos[index]); if (duplicate) return toast('Already in Gallery'); await storage.saveVideo(videos[index]); track('saved', videos[index]); toast('Saved to Gallery'); }); gallery.querySelectorAll('[data-browse-download]').forEach((button, index) => button.onclick = () => doDownload(videos[index])); gallery.querySelectorAll('[data-browse-dismiss]').forEach((button, index) => button.onclick = async (event) => { event.stopPropagation(); await dismissRecommendation(videos[index]?.id || videos[index]?.url, 'not-interested'); toast('Recommendation dismissed'); renderBrowse(); }); }
+  if (trendingSlot) showAuthRequired(trendingSlot, { platform: active || 'platform', pageUrl: '', onRetry: async () => renderBrowse() }); $('#discover-active').onclick = discoverActiveTab; gallery.querySelectorAll('[data-browse-save]').forEach((button, index) => button.onclick = async () => { const duplicate = await storage.findDuplicate(videos[index]); if (duplicate) return toast('Already in Gallery'); await storage.saveVideo(videos[index]); track('saved', videos[index]); toast('Saved to Gallery'); }); gallery.querySelectorAll('[data-browse-download]').forEach((button, index) => button.onclick = () => doDownload(videos[index])); gallery.querySelectorAll('[data-browse-dismiss]').forEach((button, index) => button.onclick = async (event) => { event.stopPropagation(); await dismissRecommendation(videos[index]?.id || videos[index]?.url, 'not-interested'); toast('Recommendation dismissed'); renderBrowse(); });
+}
 async function renderBrowse() {
   gallery.innerHTML = '<section class="browse-dashboard"><p class="browse-empty">Loading recommendations…</p></section>';
   try {
@@ -334,7 +379,7 @@ function wireApiSettings() {
   const result = document.querySelector('#api-result');
   const button = document.querySelector('#api-save');
   if (!input || !button || !result) return;
-  storage.getApiBaseUrl().then(url => { input.value = url; }).catch(() => {});
+  storage.getApiBaseUrl().then(url => { input.value = url; }).catch(() => { });
   button.onclick = async () => {
     const value = input.value.trim();
     if (!value) { result.textContent = 'Enter a server URL.'; result.className = 'settings-result error'; return; }
@@ -421,5 +466,5 @@ document.addEventListener('keydown', event => { if (event.key === '/' && documen
 try { if (typeof chrome !== 'undefined' && chrome.runtime?.sendNativeMessage && !window['videovault-ytdlp-autowire']) { window['videovault-ytdlp-autowire'] = true; setYtDlpBridge(createNativeYtDlpBridge()); } } catch { /* yt-dlp stays disabled */ }
 // Print the backend this popup will talk to. Loading the library right after
 // makes the very first console line a complete "where am I pointing" answer.
-storage.getApiBaseUrl().then(baseUrl => vvLog(`Backend: ${baseUrl}`)).catch(() => {});
+storage.getApiBaseUrl().then(baseUrl => vvLog(`Backend: ${baseUrl}`)).catch(() => { });
 refresh();
