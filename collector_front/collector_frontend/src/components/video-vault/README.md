@@ -1,5 +1,7 @@
 # VideoVault
 
+## Author: Frank Mogashoa
+
 VideoVault is a Manifest V3 Chrome/Brave extension for saving and organizing videos. It is **backend-backed**: videos and collections live in PostgreSQL through the Media Collector Spring Boot API, not in the browser. The Angular preview on <http://localhost:8081/> loads this exact UI in an iframe, so both share one code path and one API client.
 
 ## Load in Chrome

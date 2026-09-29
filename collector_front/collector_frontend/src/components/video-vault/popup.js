@@ -644,17 +644,17 @@ async function renderCollections() {
 function collectionCardHtml(card) {
   const previews = card.previews.length
     ? card.previews
-        .map((preview) =>
-          preview.src
-            ? `<img src="${escapeHtml(preview.src)}" alt="" loading="lazy" decoding="async" data-preview="1"` +
-              `${preview.fallback ? ` data-alt="${escapeHtml(preview.fallback)}"` : ''} width="320" height="180">`
-            : `<span class="collection-preview-empty" aria-hidden="true"></span>`)
-        .join('')
+      .map((preview) =>
+        preview.src
+          ? `<img src="${escapeHtml(preview.src)}" alt="" loading="lazy" decoding="async" data-preview="1"` +
+          `${preview.fallback ? ` data-alt="${escapeHtml(preview.fallback)}"` : ''} width="320" height="180">`
+          : `<span class="collection-preview-empty" aria-hidden="true"></span>`)
+      .join('')
     : `<span class="collection-preview-empty" aria-hidden="true"></span>`;
 
   const badge = card.isNew
     ? `<span class="collection-new" title="${card.newCount} video(s) in this collection have never been opened">` +
-      `<span class="collection-new-dot" aria-hidden="true"></span>New${card.newCount > 1 ? ` ${card.newCount}` : ''}</span>`
+    `<span class="collection-new-dot" aria-hidden="true"></span>New${card.newCount > 1 ? ` ${card.newCount}` : ''}</span>`
     : '';
 
   return (

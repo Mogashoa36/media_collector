@@ -1,5 +1,7 @@
 # Media Collector API
 
+## Author: Frank Mogashoa
+
 Spring Boot 4 REST API backed by **native** PostgreSQL. Saves videos and files
 them into named collections, with paginated search. This is the backend the
 VideoVault extension and the Angular preview both talk to.
