@@ -1,5 +1,6 @@
 package media.collector.video.dto;
 
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
@@ -12,9 +13,11 @@ public record UpdateVideoRequest(
         String title,
 
         @Size(min = 1, max = 2048, message = "url must be between 1 and 2048 characters")
+        @Pattern(regexp = UrlPatterns.HTTP_URL, message = "url must start with http:// or https://")
         String url,
 
         @Size(max = 2048, message = "thumbnail must be at most 2048 characters")
+        @Pattern(regexp = UrlPatterns.THUMBNAIL, message = "thumbnail must be an http(s) URL or an image data URI")
         String thumbnail,
 
         @Size(min = 1, max = 50, message = "platform must be between 1 and 50 characters")

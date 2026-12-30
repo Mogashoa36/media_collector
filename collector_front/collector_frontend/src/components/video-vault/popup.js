@@ -72,8 +72,8 @@ function downloadDialogShell(title, body) {
   return root.querySelector('[data-download-body]');
 }
 async function showDownloadPicker(video, options) {
-  const rows = options.map((option, index) => `<label><input type="radio" name="dl" value="${index}" ${index === 0 ? 'checked' : ''}>${option.quality || option.format || 'media'} — ${option.fileType || option.format || ''} (${option.provider})</label>`).join('');
-  const body = downloadDialogShell(`DOWNLOAD / ${(video.platform || '').toUpperCase()}`, `<h2>${(video.title || 'Choose a format')}</h2><div class="download-options">${rows || '<p>No formats found.</p>'}</div><p class="download-state" data-download-state>Detecting media…</p><div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button><button class="primary-button" data-download-start>Download</button></div>`);
+  const rows = options.map((option, index) => `<label><input type="radio" name="dl" value="${index}" ${index === 0 ? 'checked' : ''}>${escapeHtml(option.quality || option.format || 'media')} — ${escapeHtml(option.fileType || option.format || '')} (${escapeHtml(option.provider)})</label>`).join('');
+  const body = downloadDialogShell(`DOWNLOAD / ${escapeHtml((video.platform || '').toUpperCase())}`, `<h2>${escapeHtml(video.title || 'Choose a format')}</h2><div class="download-options">${rows || '<p>No formats found.</p>'}</div><p class="download-state" data-download-state>Detecting media…</p><div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button><button class="primary-button" data-download-start>Download</button></div>`);
   body.querySelector('[data-download-original]').onclick = () => openOriginal(video);
   body.querySelector('[data-download-start]').onclick = async () => {
     const picked = options[Number(body.querySelector('input[name="dl"]:checked')?.value || 0)] || options[0];
@@ -91,17 +91,17 @@ async function showDownloadPicker(video, options) {
 }
 function showDownloadAuth(video, result) {
   const pageUrl = result.pageUrl || video.url || video.canonicalUrl || '';
-  const body = downloadDialogShell('DOWNLOAD / LOGIN', `<h2>${(video.title || 'Download')}</h2><div data-auth-slot></div><div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
+  const body = downloadDialogShell('DOWNLOAD / LOGIN', `<h2>${escapeHtml(video.title || 'Download')}</h2><div data-auth-slot></div><div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
   body.querySelector('[data-download-original]').onclick = () => openOriginal(video);
   showAuthRequired(body.querySelector('[data-auth-slot]'), { platform: video.platform, pageUrl, detail: result.error?.detail || '', onRetry: async () => { const retry = await download(video); if (retry.status === 'downloaded') { toast('Download started'); document.querySelector('#modal-root').innerHTML = ''; } else if (retry.status === 'auth-required') { showDownloadAuth(video, retry); } else if (retry.status === 'already-downloading') { toast('This download is already in progress'); } else { toast(retry.error?.message || 'Still unavailable — try Open Site & Login'); } } });
 }
 function showDownloadPrivate(video, result) {
-  const body = downloadDialogShell('DOWNLOAD / RESTRICTED', `<h2>${(video.title || 'Download')}</h2>${privateContentHtml({ platform: video.platform })}<div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
+  const body = downloadDialogShell('DOWNLOAD / RESTRICTED', `<h2>${escapeHtml(video.title || 'Download')}</h2>${privateContentHtml({ platform: video.platform })}<div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
   body.querySelector('[data-download-original]').onclick = () => openOriginal(video);
 }
 function showDownloadUnavailable(video, result) {
   const message = result?.error?.message || '';
-  const body = downloadDialogShell('DOWNLOAD', `<h2>${(video.title || 'Download')}</h2>${unavailableHtml({ message })}<div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
+  const body = downloadDialogShell('DOWNLOAD', `<h2>${escapeHtml(video.title || 'Download')}</h2>${unavailableHtml({ message })}<div class="modal-actions"><button class="secondary-button" data-download-original>Open Original</button></div>`);
   body.querySelector('[data-download-original]').onclick = () => openOriginal(video);
 }
 async function remove(video) { await storage.deleteVideo(video.id); exitSelectionMode(); await refresh(); toast('Video deleted'); }
@@ -276,8 +276,8 @@ async function showLoginNotice(hostname, videoUrl = '') {
   const key = `videovault-login-notice:${source}`;
   if (localStorage.getItem(key)) return;
   const root = $('#modal-root');
-  const saveFrom = videoUrl ? `<a class="player-open" href="${saveFromPageUrl(videoUrl)}" target="_blank" rel="noopener noreferrer">Try SaveFrom ↗</a>` : '';
-  root.innerHTML = `<div class="modal-backdrop"><section class="confirm-modal login-modal" role="dialog" aria-modal="true" aria-labelledby="login-title"><span class="warning-icon">i</span><h2 id="login-title">Sign in to ${source}</h2><p>This site requires an account before its title and thumbnail can be read. Sign in on the site and save again — or open the video in SaveFrom.</p><div>${saveFrom}<button class="secondary-button" data-login-dismiss>Not now</button><button class="primary-button" data-login-done>I've signed in</button></div></section></div>`;
+  const saveFrom = videoUrl ? `<a class="player-open" href="${escapeHtml(saveFromPageUrl(videoUrl))}" target="_blank" rel="noopener noreferrer">Try SaveFrom ↗</a>` : '';
+  root.innerHTML = `<div class="modal-backdrop"><section class="confirm-modal login-modal" role="dialog" aria-modal="true" aria-labelledby="login-title"><span class="warning-icon">i</span><h2 id="login-title">Sign in to ${escapeHtml(source)}</h2><p>This site requires an account before its title and thumbnail can be read. Sign in on the site and save again — or open the video in SaveFrom.</p><div>${saveFrom}<button class="secondary-button" data-login-dismiss>Not now</button><button class="primary-button" data-login-done>I've signed in</button></div></section></div>`;
   await new Promise(resolve => { root.querySelector('[data-login-dismiss]').onclick = () => { closeModal(); resolve(); }; root.querySelector('[data-login-done]').onclick = () => { localStorage.setItem(key, '1'); localStorage.setItem(`videovault-authenticated:${source}`, '1'); closeModal(); renderSources(); resolve(); }; });
 }
 async function showSaveLinkForm(tabMetadata = null) {
@@ -423,7 +423,7 @@ async function openDetails(video) {
     favorite: async item => { if (!item.favorite) track('favorite', item); await storage.toggleFavorite(item.id); await refresh(); }, confirmDelete: item => confirmDelete(item, $('#modal-root'), () => remove(item))
   });
 }
-function browseCard(video) { const thumbnail = typeof video.thumbnail === 'object' ? video.thumbnail : { url: video.thumbnail }; const duration = video.video?.duration; const downloadAvailable = getDownloadOptions(video).supported; return `<article class="browse-card"><img loading="lazy" src="${thumbnail.url || ''}" alt=""><div><h3>${video.title || 'Untitled video'}</h3><p>${video.platform || 'Unknown'}${duration ? ` • ${formatDuration(duration)}` : ''}</p><button data-browse-save>+ Save</button><button data-browse-dismiss title="Not interested">✕</button>${downloadAvailable ? '<button data-browse-download>Download</button>' : ''}</div></article>`; }
+function browseCard(video) { const thumbnail = typeof video.thumbnail === 'object' ? video.thumbnail : { url: video.thumbnail }; const duration = video.video?.duration; const downloadAvailable = getDownloadOptions(video).supported; return `<article class="browse-card"><img loading="lazy" src="${escapeHtml(thumbnail.url || '')}" alt=""><div><h3>${escapeHtml(video.title || 'Untitled video')}</h3><p>${escapeHtml(video.platform || 'Unknown')}${duration ? ` • ${formatDuration(duration)}` : ''}</p><button data-browse-save>+ Save</button><button data-browse-dismiss title="Not interested">✕</button>${downloadAvailable ? '<button data-browse-download>Download</button>' : ''}</div></article>`; }
 let browseCache = { key: '', built: null };
 async function browseSections(videos) {
   const prefs = getPreferences();
@@ -499,10 +499,18 @@ function wireApiSettings() {
   const button = document.querySelector('#api-save');
   if (!input || !button || !result) return;
   storage.getApiBaseUrl().then(url => { input.value = url; }).catch(() => { });
+  storage.getApiToken().then(token => { const field = document.querySelector('#api-token'); if (field) field.value = token; }).catch(() => { });
   button.onclick = async () => {
     const value = input.value.trim();
     if (!value) { result.textContent = 'Enter a server URL.'; result.className = 'settings-result error'; return; }
-    await storage.setApiBaseUrl(value);
+    try {
+      await storage.setApiBaseUrl(value);
+      await storage.setApiToken(document.querySelector('#api-token')?.value || '');
+    } catch (reason) {
+      result.textContent = reason.message;
+      result.className = 'settings-result error';
+      return;
+    }
     result.textContent = 'Testing...';
     result.className = 'settings-result';
     const health = await storage.checkHealth();
@@ -523,7 +531,7 @@ function wireApiSettings() {
     }
   };
 }
-async function renderSettings() { const preferences = getPreferences(); gallery.innerHTML = `<section class="settings-panel"><span class="eyebrow">BACKEND</span><h2>Media Collector server</h2><p class="settings-hint">Videos and collections live on your Media Collector server, not in this browser profile.</p><label for="api-base-url">Server URL</label><input id="api-base-url" type="url" placeholder="http://localhost:8080"><div class="settings-actions"><button id="api-save" class="primary-button" type="button">Save and test</button><span id="api-result" class="settings-result" role="status"></span></div><hr><span class="eyebrow">PREFERENCES</span><h2>Personalization</h2>${[['enabled', 'Personalize recommendations'], ['recommendationsEnabled', 'Enable recommendations'], ['trendingEnabled', 'Enable trending content'], ['trackSaved', 'Track saved videos'], ['trackFavorites', 'Track favorites'], ['trackViewing', 'Track viewing interactions']].map(([key, label]) => `<label><input type="checkbox" data-pref="${key}" ${preferences[key] !== false ? 'checked' : ''}>${label}</label>`).join('')}<h3>Platform preferences</h3>${platforms.map(platform => `<label><input type="checkbox" data-platform-pref="${platform}" ${(preferences.platforms || {})[platform] !== false ? 'checked' : ''}>${platform}</label>`).join('')}<button id="clear-personalization" class="danger-button" type="button">Clear Recommendation History</button><button id="reset-personalization" class="danger-button" type="button">Reset Personalization</button></section>`; gallery.querySelectorAll('[data-pref]').forEach(input => input.onchange = () => setPreferences({ [input.dataset.pref]: input.checked })); gallery.querySelectorAll('[data-platform-pref]').forEach(input => input.onchange = () => setPreferences({ platforms: { ...(getPreferences().platforms || {}), [input.dataset.platformPref]: input.checked } })); $('#clear-personalization').onclick = () => { if (window.confirm('Clear recommendation history?')) { clearPersonalization(); toast('Recommendation history cleared'); } }; $('#reset-personalization').onclick = async () => { if (window.confirm('Reset all personalization?')) { await resetPersonalization(); renderSettings(); toast('Personalization reset'); } }; wireApiSettings(); }
+async function renderSettings() { const preferences = getPreferences(); gallery.innerHTML = `<section class="settings-panel"><span class="eyebrow">BACKEND</span><h2>Media Collector server</h2><p class="settings-hint">Videos and collections live on your Media Collector server, not in this browser profile.</p><label for="api-base-url">Server URL</label><input id="api-base-url" type="url" placeholder="http://localhost:8080"><label for="api-token">Access token (optional)</label><input id="api-token" type="password" autocomplete="off" placeholder="Only if the server requires one"><div class="settings-actions"><button id="api-save" class="primary-button" type="button">Save and test</button><span id="api-result" class="settings-result" role="status"></span></div><hr><span class="eyebrow">PREFERENCES</span><h2>Personalization</h2>${[['enabled', 'Personalize recommendations'], ['recommendationsEnabled', 'Enable recommendations'], ['trendingEnabled', 'Enable trending content'], ['trackSaved', 'Track saved videos'], ['trackFavorites', 'Track favorites'], ['trackViewing', 'Track viewing interactions']].map(([key, label]) => `<label><input type="checkbox" data-pref="${key}" ${preferences[key] !== false ? 'checked' : ''}>${label}</label>`).join('')}<h3>Platform preferences</h3>${platforms.map(platform => `<label><input type="checkbox" data-platform-pref="${platform}" ${(preferences.platforms || {})[platform] !== false ? 'checked' : ''}>${platform}</label>`).join('')}<button id="clear-personalization" class="danger-button" type="button">Clear Recommendation History</button><button id="reset-personalization" class="danger-button" type="button">Reset Personalization</button></section>`; gallery.querySelectorAll('[data-pref]').forEach(input => input.onchange = () => setPreferences({ [input.dataset.pref]: input.checked })); gallery.querySelectorAll('[data-platform-pref]').forEach(input => input.onchange = () => setPreferences({ platforms: { ...(getPreferences().platforms || {}), [input.dataset.platformPref]: input.checked } })); $('#clear-personalization').onclick = () => { if (window.confirm('Clear recommendation history?')) { clearPersonalization(); toast('Recommendation history cleared'); } }; $('#reset-personalization').onclick = async () => { if (window.confirm('Reset all personalization?')) { await resetPersonalization(); renderSettings(); toast('Personalization reset'); } }; wireApiSettings(); }
 /**
  * The source filter, as a dropdown.
  *

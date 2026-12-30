@@ -57,6 +57,10 @@ export async function getApiBaseUrl() {
 /** Points the extension at a different backend; persists across sessions. */
 export async function setApiBaseUrl(value) {
   const trimmed = String(value || '').trim().replace(/\/+$/, '');
+  // Saved videos are sent to this address, so only http(s) URLs are accepted.
+  if (trimmed && !/^https?:\/\/[^\s/]+/i.test(trimmed)) {
+    throw new Error('The server URL must start with http:// or https://');
+  }
   cachedBaseUrl = trimmed || null;
   await chromeStorageSet(API_URL_KEY, trimmed);
   return cachedBaseUrl;
@@ -67,4 +71,21 @@ export async function isApiBaseUrlOverridden() {
   return Boolean(await chromeStorageGet(API_URL_KEY));
 }
 
-export { API_URL_KEY };
+const API_TOKEN_KEY = 'videovault_api_token';
+
+let cachedToken = null;
+
+/** Shared secret sent as `X-API-Key`. Empty when the backend does not require one. */
+export async function getApiToken() {
+  if (cachedToken !== null) return cachedToken;
+  cachedToken = String((await chromeStorageGet(API_TOKEN_KEY)) || '');
+  return cachedToken;
+}
+
+export async function setApiToken(value) {
+  cachedToken = String(value || '').trim();
+  await chromeStorageSet(API_TOKEN_KEY, cachedToken);
+  return cachedToken;
+}
+
+export { API_URL_KEY, API_TOKEN_KEY };

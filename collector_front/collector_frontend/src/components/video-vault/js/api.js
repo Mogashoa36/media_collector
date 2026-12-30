@@ -9,7 +9,7 @@
 // that is safe to show a user: the backend's error body is parsed for a
 // `message`, but no stack trace, SQL or exception class name is ever displayed.
 
-import { getApiBaseUrl } from './config.js';
+import { getApiBaseUrl, getApiToken } from './config.js';
 import { vvLog, vvWarn, vvError } from './log.js';
 
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -124,9 +124,8 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
     }
   }
 
-  // The API is credential-free today, so no cookies or Authorization header are
-  // sent. When auth lands, the header belongs here and nowhere else — the rest
-  // of the extension stays unchanged because it only ever calls this module.
+  // No cookies are sent. When the backend has app.security.api-token set, the
+  // shared secret travels as X-API-Key; this is the only place it is attached.
   const init = {
     method,
     headers: { Accept: 'application/json' },
@@ -134,6 +133,8 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
     cache: 'no-store',
     signal: AbortSignal.timeout(timeoutMs),
   };
+  const token = await getApiToken();
+  if (token) init.headers['X-API-Key'] = token;
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);

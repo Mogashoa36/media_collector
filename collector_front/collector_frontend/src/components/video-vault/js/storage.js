@@ -14,7 +14,7 @@
 
 import { normalizeVideo } from './entity/video.js';
 import { ApiError, ERROR_KIND, checkHealth } from './api.js';
-import { DEFAULT_API_BASE_URL, getApiBaseUrl, setApiBaseUrl } from './config.js';
+import { DEFAULT_API_BASE_URL, getApiBaseUrl, setApiBaseUrl, getApiToken, setApiToken } from './config.js';
 import {
   createCollection as remoteCreateCollection,
   createVideo,
@@ -31,7 +31,7 @@ import {
 } from './remote.js';
 
 export { normalizeVideo, getPendingSaves, discardPending, flushPending, checkHealth };
-export { DEFAULT_API_BASE_URL, getApiBaseUrl, setApiBaseUrl };
+export { DEFAULT_API_BASE_URL, getApiBaseUrl, setApiBaseUrl, getApiToken, setApiToken };
 
 /** Every saved video, newest first. Falls back to cache when offline. */
 export async function getVideos() {

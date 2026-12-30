@@ -148,7 +148,16 @@ public class VideoService {
             video.setTitle(request.title().trim());
         }
         if (request.url() != null) {
-            video.setUrl(request.url().trim());
+            String newUrl = request.url().trim();
+            // Same rule as create(): one stored record per URL.
+            VideoResponse clash = videos.findFirstByUrl(newUrl)
+                    .filter(other -> !other.getId().equals(video.getId()))
+                    .map(VideoResponse::from)
+                    .orElse(null);
+            if (clash != null) {
+                throw new DuplicateVideoException("This video is already saved: " + clash.title(), clash);
+            }
+            video.setUrl(newUrl);
         }
         if (request.thumbnail() != null) {
             video.setThumbnail(request.thumbnail().trim());

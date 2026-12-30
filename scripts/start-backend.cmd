@@ -16,6 +16,8 @@ echo   Videos   : http://localhost:8080/api/videos
 echo   Stopping : press Ctrl+C
 echo.
 
+rem Local development runs the dev profile (request trace, SQL log, seed data).
+if not defined SPRING_PROFILES_ACTIVE set SPRING_PROFILES_ACTIVE=dev
 call mvnw.cmd spring-boot:run %*
 
 endlocal

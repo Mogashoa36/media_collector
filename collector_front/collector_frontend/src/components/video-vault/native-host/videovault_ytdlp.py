@@ -11,6 +11,12 @@ import struct
 import sys
 import subprocess
 import shutil
+import os
+import re
+import threading
+
+FORMAT_ID_RE = re.compile(r"[A-Za-z0-9_.\-+]{1,64}")
+DOWNLOAD_TIMEOUT_SECONDS = 60 * 60
 
 
 def read_msg():
@@ -75,16 +81,40 @@ def formats(url):
     write_msg({"title": info.get("title") or "", "formats": fmts})
 
 
+def download_dir():
+    """Fixed output folder (override with VIDEOVAULT_DOWNLOAD_DIR), never the working directory."""
+    path = os.environ.get("VIDEOVAULT_DOWNLOAD_DIR") or os.path.join(os.path.expanduser("~"), "Downloads", "VideoVault")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def download(url, format_id="best"):
     if not url or not str(url).startswith(("http://", "https://")):
         write_msg({"error": "Invalid URL"})
         return
-    cmd = ["yt-dlp", "-f", format_id or "best", "--newline", "--no-playlist", "-o", "%(title)s.%(ext)s", url]
+    format_id = format_id or "best"
+    # A yt-dlp format id such as "137" or "bestvideo+bestaudio"; reject selector
+    # expressions and anything that could be read as an option.
+    if not FORMAT_ID_RE.fullmatch(str(format_id)):
+        write_msg({"error": "Invalid format id"})
+        return
+    out_template = os.path.join(download_dir(), "%(title).150B.%(ext)s")
+    cmd = ["yt-dlp", "-f", str(format_id), "--newline", "--no-playlist", "--restrict-filenames",
+           "-o", out_template, "--", url]
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     except FileNotFoundError:
         write_msg({"error": "yt-dlp unavailable"})
         return
+    timer = threading.Timer(DOWNLOAD_TIMEOUT_SECONDS, proc.kill)
+    timer.start()
+    try:
+        _stream_progress(proc)
+    finally:
+        timer.cancel()
+
+
+def _stream_progress(proc):
     for line in proc.stdout or []:
         if "[download]" in line and "%" in line:
             try:

@@ -167,7 +167,7 @@ foreach ($p in @($BackendPort, $FrontendPort)) {
 # -ArgumentList is passed as a single pre-quoted string so that PowerShell 5.1
 # and 7.x both hand the whole -Command value to the child unchanged.
 # ---------------------------------------------------------------------------
-$backendArgs  = '-NoExit -NoProfile -Command "$Host.UI.RawUI.WindowTitle = ''Media Collector - Backend''; .\mvnw.cmd spring-boot:run"'
+$backendArgs  = '-NoExit -NoProfile -Command "$Host.UI.RawUI.WindowTitle = ''Media Collector - Backend''; $env:SPRING_PROFILES_ACTIVE = ''dev''; .\mvnw.cmd spring-boot:run"'
 $frontendArgs = '-NoExit -NoProfile -Command "$Host.UI.RawUI.WindowTitle = ''Media Collector - Frontend''; npm start"'
 
 Write-Step '[START] Starting Spring Boot backend (new window)...'

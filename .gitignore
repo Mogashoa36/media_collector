@@ -1,0 +1,28 @@
+# Build output and dependencies
+node_modules/
+dist/
+.angular/
+target/
+out-tsc/
+
+# Logs and local runtime output
+.logs/
+*.log
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# IDE and OS
+.idea/
+*.iml
+Thumbs.db
+.DS_Store
+
+# AI session progress artefacts
+.videovault-progress.json
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example

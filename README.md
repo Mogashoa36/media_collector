@@ -78,8 +78,23 @@ Backend:
 
 ```powershell
 cd collector\collector
+$env:SPRING_PROFILES_ACTIVE = 'dev'   # request trace, SQL log, sample data, local DB password
 .\mvnw.cmd spring-boot:run
 ```
+
+Without a profile the backend runs with quiet, production-safe settings and
+needs `DB_PASSWORD` set.
+
+### Security settings
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SERVER_ADDRESS` | `127.0.0.1` | The API has no user accounts, so it only listens on loopback. Use `0.0.0.0` only together with `API_TOKEN`. |
+| `API_TOKEN` | empty (off) | Shared secret required in the `X-API-Key` header on `/api/**`. Enter the same value in the extension under Settings → Access token. |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:8081,http://127.0.0.1:8081,chrome-extension://*` | Replace `chrome-extension://*` with `chrome-extension://<your-extension-id>` to stop other installed extensions from calling the API. |
+
+The optional yt-dlp helper saves downloads to `~/Downloads/VideoVault`
+(override with `VIDEOVAULT_DOWNLOAD_DIR`).
 
 Frontend:
 
